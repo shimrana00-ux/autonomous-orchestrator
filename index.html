@@ -1,3 +1,204 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#09101c"><meta name="description" content="A local-first task orchestration planner with dependencies, worker lanes, and execution states. It plans work; it does not run external AI agents."><title>Autonomous Orchestrator · Task Graph — Shimran Labs</title><style>
-:root{color-scheme:dark;--bg:#09101c;--panel:#121e31;--line:#2b3e59;--cyan:#66e5ff;--violet:#a995ff;--text:#f3f7ff;--muted:#9aacc5}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -20%,#263e6b 0,transparent 45%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}.shell{max-width:1080px;margin:auto;padding:28px 20px 60px}.brand{font-size:11px;letter-spacing:.2em;color:var(--cyan);font-weight:900}.hero{padding:42px 0 22px}.hero h1{font-size:clamp(34px,6vw,56px);line-height:1;letter-spacing:-.06em;margin:0}.hero p{color:var(--muted);max-width:720px}.layout{display:grid;grid-template-columns:minmax(260px,.8fr) minmax(0,1.2fr);gap:16px}.panel{background:linear-gradient(145deg,#142139,#0f192a);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 20px 55px #0003}.panel h2{font-size:14px;margin:0 0 14px}.field{display:grid;gap:6px;margin-bottom:12px}.field label{font-size:11px;color:var(--muted);font-weight:700}.field input,.field textarea,.field select{width:100%;background:#0b1423;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font:inherit;outline:none}.field input:focus,.field textarea:focus,.field select:focus{border-color:var(--cyan)}textarea{min-height:110px;resize:vertical}.btn{border:1px solid #5bcde866;background:linear-gradient(135deg,#1b3651,#18233a);color:var(--text);padding:10px 13px;border-radius:10px;font:700 12px inherit;cursor:pointer}.btn.primary{background:linear-gradient(135deg,#66e5ff,#a995ff);color:#08111d;border:0}.btn:hover{border-color:var(--cyan);filter:brightness(1.08)}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.item{padding:13px;border:1px solid var(--line);border-radius:13px;background:#0d1727;margin-bottom:9px}.item h3{font-size:13px;margin:0 0 5px}.item p{font-size:12px;color:var(--muted);margin:0 0 8px;overflow-wrap:anywhere}.muted{color:var(--muted);font-size:12px}.stat{background:#0b1423;border:1px solid var(--line);padding:10px 13px;border-radius:11px;display:inline-block;margin:0 7px 8px 0}.stat b{font-size:20px;display:block}.stat small{font-size:9px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}.status{color:var(--cyan);font-size:12px;min-height:22px;margin-top:10px}canvas{width:100%;height:260px;background:#0b1423;border:1px solid var(--line);border-radius:12px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left}footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);color:#7287a4;font-size:11px}@media(max-width:760px){.layout{grid-template-columns:1fr}.shell{padding:20px 14px 45px}.hero{padding-top:34px}}
-</style></head><body><main class="shell"><div class="brand">SHIMRAN LABS / PRODUCT STUDIO</div><section class="hero"><h1>Autonomous Orchestrator · Task Graph</h1><p>A local-first task orchestration planner with dependencies, worker lanes, and execution states. It plans work; it does not run external AI agents.</p></section><div class="layout"><section class="panel"><h2>Register a task</h2><form id="form"><div class="field"><label>Task</label><input name="title" required placeholder="Prepare launch checklist"></div><div class="field"><label>Worker lane</label><select name="lane"><option>Coordinator</option><option>Research</option><option>Engineering</option><option>QA</option><option>Release</option></select></div><div class="field"><label>Depends on</label><select name="dep" id="dep"><option value="">No dependency</option></select></div><button class="btn primary">Add task</button></form><p class="muted">A task can start only after its dependency is complete.</p></section><section class="panel"><div class="row" style="justify-content:space-between"><h2>Execution queue</h2><button class="btn" id="export">Export plan</button></div><div id="stats"></div><div id="tasks"></div></section></div><footer>© 2026 Shimran Labs · Independent browser experience</footer></main><script>let tasks=JSON.parse(localStorage.getItem('orchestrator-tasks')||'[]');const $=id=>document.getElementById(id),save=()=>localStorage.setItem('orchestrator-tasks',JSON.stringify(tasks));function render(){const dep=$('dep');dep.innerHTML='<option value="">No dependency</option>'+tasks.map(t=>'<option value="'+t.id+'">'+t.title+'</option>').join('');$('stats').innerHTML='<div class="stat"><b>'+tasks.length+'</b><small>Tasks</small></div><div class="stat"><b>'+tasks.filter(t=>t.state==='done').length+'</b><small>Completed</small></div><div class="stat"><b>'+tasks.filter(t=>t.state==='running').length+'</b><small>Running</small></div>';$('tasks').innerHTML=tasks.map(t=>{const dep=tasks.find(x=>x.id===t.dep),blocked=dep&&dep.state!=='done';return '<article class="item"><h3>'+t.title+'</h3><p>'+t.lane+' · '+(blocked?'Blocked by '+dep.title:t.state)+'</p><div class="row"><button class="btn" data-start="'+t.id+'" '+(blocked?'disabled':'')+'>Start</button><button class="btn" data-done="'+t.id+'">Complete</button><button class="btn" data-del="'+t.id+'">Delete</button></div></article>'}).join('')||'<p class="muted">Queue is empty.</p>'}$('form').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);tasks.push({id:Date.now(),title:f.get('title'),lane:f.get('lane'),dep:f.get('dep')?Number(f.get('dep')):null,state:'queued'});save();e.target.reset();render()};$('tasks').onclick=e=>{const start=e.target.dataset.start,done=e.target.dataset.done,del=e.target.dataset.del;if(start){const t=tasks.find(x=>x.id==start);t.state='running'}if(done){const t=tasks.find(x=>x.id==done);t.state='done'}if(del)tasks=tasks.filter(x=>x.id!=del);save();render()};$('export').onclick=()=>{const a=document.createElement('a'),b=new Blob([JSON.stringify(tasks,null,2)],{type:'application/json'});a.href=URL.createObjectURL(b);a.download='orchestration-plan.json';a.click();URL.revokeObjectURL(a.href)};render();</script></body></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Orchestrator simulation: a task queue, skill registry, and worker lanes dispatching dependency-aware jobs with a live timeline.">
+<title>Autonomous Orchestrator — Dispatch Console</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1117;color:#e6edf3;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}
+.wrap{max-width:1140px;margin:auto;padding:32px 20px 56px}
+.top{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:end;border-bottom:1px solid #26313f;padding-bottom:20px}
+.eyebrow{font-size:11px;letter-spacing:.24em;color:#3fb950;font-weight:800}
+h1{font-size:clamp(30px,5vw,48px);margin:8px 0 6px;letter-spacing:-.03em}
+.lede{color:#8b98a9;max-width:700px;margin:0}
+.pill{border:1px solid #26313f;border-radius:999px;padding:7px 14px;font-size:12px;color:#8b98a9}
+.pill b{color:#3fb950}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:22px}
+.card{background:#121922;border:1px solid #26313f;border-radius:14px;padding:18px}
+.card h2{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#8b98a9;margin:0 0 14px}
+label{display:block;font-size:12px;font-weight:700;margin:12px 0 5px;color:#c9d4e3}
+input,select{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #2d3a4a;background:#0d1117;color:#e6edf3;font:inherit}
+button{font:700 13px system-ui;border:0;border-radius:8px;background:#3fb950;color:#06130a;padding:10px 16px;cursor:pointer}
+button.ghost{background:#1b2532;color:#e6edf3;border:1px solid #2d3a4a}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}
+.chip{display:inline-block;border:1px solid #2d3a4a;background:#0d1117;border-radius:999px;padding:4px 11px;font-size:12px;margin:0 6px 8px 0}
+.chip b{color:#58a6ff}
+.worker{border:1px solid #26313f;border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#0d1117}
+.worker .head{display:flex;justify-content:space-between;font-size:13px}
+.worker .skills{color:#8b98a9;font-size:12px;margin-top:2px}
+.bar{height:7px;background:#1b2532;border-radius:99px;margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3fb950,#58a6ff);transition:width .3s}
+.state{font-size:11px;font-weight:800;letter-spacing:.08em}
+.idle{color:#8b98a9}.busy{color:#d29922}.done{color:#3fb950}.queued{color:#58a6ff}.blocked{color:#f85149}
+.task{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #1e2936;padding:9px 0;font-size:13.5px}
+.task small{display:block;color:#8b98a9}
+#log{list-style:none;margin:0;padding:0;font:12.5px/1.7 ui-monospace,Menlo,Consolas,monospace;max-height:330px;overflow:auto;color:#a9b8c9}
+#log b{color:#3fb950;font-weight:600}#log .t{color:#58a6ff}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.stat{background:#121922;border:1px solid #26313f;border-radius:10px;padding:9px 16px;font-size:12px;color:#8b98a9}
+.stat b{display:block;font-size:21px;color:#e6edf3}
+footer{margin-top:34px;color:#8b98a9;font-size:13px}
+</style></head><body><div class="wrap">
+<div class="top"><div>
+<div class="eyebrow">AUTONOMOUS ORCHESTRATOR</div>
+<h1>Dispatch console</h1>
+<p class="lede">A runnable simulation of the coordinator in this repo: tasks wait in a queue, the skill registry decides who can take them, worker lanes pick up jobs they are qualified for, and dependent tasks stay blocked until their prerequisite finishes.</p>
+</div><div class="pill">coordinator <b id="coordState">idle</b> · tick <b id="tick">0</b></div></div>
+
+<div class="stats">
+<div class="stat"><b id="sQueued">0</b>queued</div>
+<div class="stat"><b id="sRunning">0</b>running</div>
+<div class="stat"><b id="sDone">0</b>completed</div>
+<div class="stat"><b id="sBlocked">0</b>blocked on deps</div>
+</div>
+
+<div class="grid">
+<section class="card"><h2>Skill registry</h2><div id="skills"></div>
+<h2 style="margin-top:18px">Add a task</h2>
+<label for="tName">Task name</label><input id="tName" placeholder="e.g. Summarize the weekly report">
+<label for="tSkill">Required skill</label><select id="tSkill"></select>
+<label for="tDep">Depends on (optional)</label><select id="tDep"><option value="">Nothing — run any time</option></select>
+<div class="row"><button id="add">Queue task</button>
+<button id="run" class="ghost">▶ Run simulation</button>
+<button id="reset" class="ghost">Reset</button></div>
+</section>
+
+<section class="card"><h2>Worker lanes</h2><div id="workers"></div></section>
+<section class="card"><h2>Task queue</h2><div id="queue"></div></section>
+<section class="card"><h2>Timeline</h2><ul id="log"></ul></section>
+</div>
+
+<footer>Built by Shimran Alam. The full framework — skill registry, hierarchical memory, and dependency-aware scheduling — is in <code>autonomous-orchestrator.ts</code> in this repository. This page simulates dispatch locally; it runs no external services and has no external dependencies.</footer>
+</div>
+<script>
+"use strict";
+var SKILLS=["research","writing","data","code","review"];
+var workers=[
+ {name:"Worker A",skills:["research","writing"],task:null,progress:0},
+ {name:"Worker B",skills:["data","code"],task:null,progress:0},
+ {name:"Worker C",skills:["review","writing","data"],task:null,progress:0}];
+var seq=0,tick=0,timer=null;
+var tasks=[];
+function seed(){
+  tasks=[];seq=0;tick=0;
+  addTask("Gather source material","research",null,true);
+  addTask("Crunch the numbers","data",null,true);
+  addTask("Draft the summary","writing",1,true);
+  addTask("Build the chart script","code",2,true);
+  addTask("Review the final draft","review",3,true);
+}
+function addTask(name,skill,dep,quiet){
+  var t={id:++seq,name:name,skill:skill,dep:dep||null,status:"queued",worker:null,
+         duration:2+Math.floor(Math.random()*3)};
+  tasks.push(t);
+  if(!quiet)log("queued <b>#"+t.id+" "+esc(name)+"</b> ["+skill+"]"+(dep?" after #"+dep:""));
+  refreshDepOptions();render();return t;
+}
+function esc(s){return s.replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function log(msg){
+  var li=document.createElement("li");
+  li.innerHTML="<span class='t'>t+"+tick+"</span>  "+msg;
+  var el=document.getElementById("log");el.prepend(li);
+}
+function depMet(t){
+  if(!t.dep)return true;
+  var d=tasks.filter(function(x){return x.id===t.dep;})[0];
+  return d&&d.status==="done";
+}
+function step(){
+  tick++;
+  workers.forEach(function(w){
+    if(w.task){
+      w.progress++;
+      if(w.progress>=w.task.duration){
+        w.task.status="done";w.task.worker=w.name;
+        log("<b>"+w.name+"</b> finished #"+w.task.id+" "+esc(w.task.name));
+        w.task=null;w.progress=0;
+      }
+    }
+  });
+  workers.forEach(function(w){
+    if(w.task)return;
+    var next=tasks.filter(function(t){
+      return t.status==="queued"&&depMet(t)&&w.skills.indexOf(t.skill)>=0;
+    })[0];
+    if(next){
+      next.status="running";next.worker=w.name;w.task=next;w.progress=0;
+      log("<b>"+w.name+"</b> picked up #"+next.id+" "+esc(next.name)+" ["+next.skill+"]");
+    }
+  });
+  var active=tasks.some(function(t){return t.status==="queued"||t.status==="running";});
+  var runnable=tasks.some(function(t){return t.status==="running"||(t.status==="queued"&&depMet(t));});
+  if(!active||!runnable){
+    stop();
+    if(active)log("No worker can take the remaining tasks — check skills and dependencies.");
+    else log("All tasks complete in "+tick+" ticks.");
+  }
+  render();
+}
+function stop(){
+  if(timer)clearInterval(timer);timer=null;
+  document.getElementById("run").textContent="▶ Run simulation";
+  document.getElementById("coordState").textContent="idle";
+}
+function render(){
+  document.getElementById("tick").textContent=tick;
+  document.getElementById("skills").innerHTML=SKILLS.map(function(s){
+    var n=workers.filter(function(w){return w.skills.indexOf(s)>=0;}).length;
+    return "<span class='chip'><b>"+s+"</b> · "+n+" worker"+(n===1?"":"s")+"</span>";
+  }).join("");
+  document.getElementById("workers").innerHTML=workers.map(function(w){
+    var pct=w.task?Math.round(100*w.progress/w.task.duration):0;
+    return "<div class='worker'><div class='head'><span><b>"+w.name+"</b></span>"+
+      "<span class='state "+(w.task?"busy":"idle")+"'>"+(w.task?"RUNNING #"+w.task.id:"IDLE")+"</span></div>"+
+      "<div class='skills'>skills: "+w.skills.join(", ")+(w.task?" · "+esc(w.task.name):"")+"</div>"+
+      "<div class='bar'><i style='width:"+pct+"%'></i></div></div>";
+  }).join("");
+  document.getElementById("queue").innerHTML=tasks.map(function(t){
+    var st=t.status==="queued"&&!depMet(t)?"blocked":t.status;
+    return "<div class='task'><span>#"+t.id+" "+esc(t.name)+
+      "<small>skill: "+t.skill+(t.dep?" · depends on #"+t.dep:"")+(t.worker?" · "+t.worker:"")+"</small></span>"+
+      "<span class='state "+st+"'>"+st.toUpperCase()+"</span></div>";
+  }).join("")||"<p style='color:#8b98a9'>Queue is empty.</p>";
+  var c={queued:0,running:0,done:0,blocked:0};
+  tasks.forEach(function(t){
+    if(t.status==="queued"&&!depMet(t))c.blocked++;
+    else c[t.status]=(c[t.status]||0)+1;
+  });
+  document.getElementById("sQueued").textContent=c.queued;
+  document.getElementById("sRunning").textContent=c.running;
+  document.getElementById("sDone").textContent=c.done;
+  document.getElementById("sBlocked").textContent=c.blocked;
+}
+function refreshDepOptions(){
+  var sel=document.getElementById("tDep"),cur=sel.value;
+  sel.innerHTML="<option value=''>Nothing — run any time</option>"+
+    tasks.filter(function(t){return t.status!=="done";}).map(function(t){
+      return "<option value='"+t.id+"'>#"+t.id+" "+esc(t.name)+"</option>";
+    }).join("");
+  sel.value=cur;
+}
+document.getElementById("tSkill").innerHTML=SKILLS.map(function(s){
+  return "<option>"+s+"</option>";}).join("");
+document.getElementById("add").onclick=function(){
+  var name=document.getElementById("tName").value.trim();
+  if(!name){document.getElementById("tName").focus();return;}
+  document.getElementById("tName").value="";
+  var dep=document.getElementById("tDep").value;
+  addTask(name,document.getElementById("tSkill").value,dep?+dep:null);
+};
+document.getElementById("run").onclick=function(){
+  if(timer){stop();log("Simulation paused.");render();return;}
+  if(!tasks.some(function(t){return t.status!=="done";})){log("Nothing left to run — queue a task first.");return;}
+  timer=setInterval(step,650);
+  this.textContent="❚❚ Pause";
+  document.getElementById("coordState").textContent="dispatching";
+  log("Coordinator started.");
+};
+document.getElementById("reset").onclick=function(){
+  stop();workers.forEach(function(w){w.task=null;w.progress=0;});
+  document.getElementById("log").innerHTML="";seed();
+  log("Reset to the starter queue.");render();
+};
+seed();log("Starter queue loaded. Press Run simulation.");render();
+</script></body></html>
