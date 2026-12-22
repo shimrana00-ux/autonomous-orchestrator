@@ -38,7 +38,49 @@ button:disabled{opacity:.45;cursor:default}
 .stat{background:#121922;border:1px solid #26313f;border-radius:10px;padding:9px 16px;font-size:12px;color:#8b98a9}
 .stat b{display:block;font-size:21px;color:#e6edf3}
 footer{margin-top:34px;color:#8b98a9;font-size:13px}
-</style></head><body><div class="wrap">
+</style><style id="premium-polish-v2">
+/* Premium polish v2: glass, gradient and glow. Original layout, hierarchy and text colours preserved. */
+:root{--pp2-a:#15803d;--pp2-b:#0e7490}
+html{scroll-behavior:smooth;scrollbar-color:#15803d transparent}
+body{background-color:#0d1117;color:#e6edf3;min-height:100vh;background-image:radial-gradient(900px 520px at 12% -8%,rgba(63,185,80,0.2),transparent 62%),radial-gradient(820px 520px at 105% 108%,rgba(56,189,248,0.18),transparent 60%),linear-gradient(165deg,#0d1117,#101827)}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:9998;mix-blend-mode:screen;background:radial-gradient(520px 340px at var(--pp2-x,50%) var(--pp2-y,-10%),rgba(63,185,80,0.15),transparent 70%)}
+body::after{content:"";position:fixed;top:0;left:0;right:0;height:3px;pointer-events:none;z-index:9999;background:linear-gradient(90deg,#15803d,#0e7490)}
+::selection{background:#15803d;color:#fff}
+.wrap,header,main,footer{animation:pp2-in .55s ease both}
+@keyframes pp2-in{from{opacity:0}to{opacity:1}}
+h1,h2{letter-spacing:.01em;text-shadow:0 3px 26px rgba(63,185,80,0.45);overflow-wrap:anywhere}
+.card,.panel{backdrop-filter:blur(14px) saturate(1.25);-webkit-backdrop-filter:blur(14px) saturate(1.25);border-color:rgba(63,185,80,0.38);box-shadow:0 20px 50px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.09);transition:box-shadow .22s ease,border-color .22s ease}
+.card:hover,.panel:hover{box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 0 1px rgba(63,185,80,0.35),inset 0 1px 0 rgba(255,255,255,.12)}
+.snip{box-shadow:0 20px 50px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.09);transition:box-shadow .22s ease,border-color .22s ease}
+.snip:hover{border-color:rgba(63,185,80,0.38);box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 0 1px rgba(63,185,80,0.35),inset 0 1px 0 rgba(255,255,255,.12)}
+button,.btn{transition:transform .18s ease,box-shadow .18s ease,filter .18s ease,border-color .18s ease}
+button:not(:disabled),.btn{cursor:pointer}
+button#add{background-image:linear-gradient(135deg,#15803d,#0e7490);color:#fff;border:1px solid rgba(255,255,255,.30);font-weight:700;box-shadow:0 10px 26px rgba(63,185,80,0.38),inset 0 1px 0 rgba(255,255,255,.35)}
+button:not(:disabled):hover,.btn:hover{transform:translateY(-2px);filter:brightness(1.08);box-shadow:0 14px 32px rgba(63,185,80,0.34)}
+button:not(:disabled):active,.btn:active{transform:translateY(0) scale(.98)}
+button:disabled{cursor:not-allowed}
+input:not([type=file]):not([type=checkbox]):not([type=radio]),select,textarea{transition:border-color .18s ease,box-shadow .18s ease}
+input:not([type=file]):not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{border-color:#15803d;box-shadow:0 0 0 4px rgba(63,185,80,0.25)}
+button:focus-visible,.btn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(63,185,80,0.65);outline-offset:2px}
+a{text-underline-offset:3px;transition:filter .18s ease}
+a:hover{filter:brightness(1.15)}
+canvas{max-width:100%;height:auto;border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.09)}
+img,video,svg{max-width:100%}
+pre{border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 20px 50px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.09)}
+code{overflow-wrap:anywhere}
+table{max-width:100%}
+th{letter-spacing:.04em}
+tbody tr{transition:background-color .15s ease}
+tbody tr:hover{background-color:rgba(63,185,80,0.08)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#15803d,#0e7490);border-radius:99px}
+@media(max-width:640px){button,.btn{min-height:40px}input:not([type=file]):not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px}canvas{max-width:96vw}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}button:not(:disabled):hover,.btn:hover{transform:none}}
+
+</style>
+<script id="premium-polish-v2-glow">(function(){if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;var raf=0;addEventListener('pointermove',function(e){if(raf)return;raf=requestAnimationFrame(function(){raf=0;var s=document.documentElement.style;s.setProperty('--pp2-x',e.clientX+'px');s.setProperty('--pp2-y',e.clientY+'px');});},{passive:true});})();</script>
+</head><body><div class="wrap">
 <div class="top"><div>
 <div class="eyebrow">AUTONOMOUS ORCHESTRATOR</div>
 <h1>Dispatch console</h1>
