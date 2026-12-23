@@ -208,10 +208,10 @@ const server = createServer(async (req, res) => {
       if (queueStore) {
         const id = input.id || randomUUID();
         const idempotencyKey = input.idempotencyKey === undefined ? null : requiredText(input.idempotencyKey, "idempotencyKey", 200);
-        const task = await queueStore.enqueueTask({ ...input, id, idempotencyKey, maxAttempts:2, tenantId:req.tenantId });
+        const task = await queueStore.enqueueTask({ ...input, id, idempotencyKey, maxAttempts:2, traceId:req.trace.traceId, tenantId:req.tenantId });
         return send(res, 202, { task });
       }
-      const task = orchestrator.enqueue(input);
+      const task = orchestrator.enqueue({...input,traceId:req.trace.traceId});
       await persistOrchestration();
       return send(res, 202, { task });
     }
