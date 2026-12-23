@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { WorkerRuntime } from "../src/worker.mjs";
+
+function registry(handler) {
+  return { list: () => [{ name: "test.echo" }], get: name => name === "test.echo" ? { handler } : null };
+}
+
+test("worker registers its capabilities and completes a claimed task", async () => {
+  const calls = [];
+  const queue = {
+    registerAgent: async input => calls.push(["register", input]),
+    claimTask: async () => ({ id: "task-1", skill: "test.echo", input: { value: 7 }, lease_token: "lease-1" }),
+    completeTask: async input => { calls.push(["complete", input]); return { id: "task-1", status: "completed" }; },
+    failTask: async input => { calls.push(["fail", input]); return input; },
+    renewTask: async () => ({ id: "task-1" })
+  };
+  const worker = new WorkerRuntime({ queue, registry: registry(async input => ({ echoed: input.value })), workerId: "worker-test" });
+  await worker.register();
+  const result = await worker.runOnce();
+  assert.deepEqual(result, { claimed: true, settled: true, taskId: "task-1", outcome: "completed" });
+  assert.equal(calls[0][1].id, "worker-test");
+  assert.deepEqual(calls[0][1].skills, ["test.echo"]);
+  assert.deepEqual(calls[1][1].result, { echoed: 7 });
+  assert.equal(calls[1][1].leaseToken, "lease-1");
+});
+
+test("worker records skill failures through the lease-protected failure endpoint", async () => {
+  let failure;
+  const queue = {
+    claimTask: async () => ({ id: "task-2", skill: "test.echo", input: {}, lease_token: "lease-2" }),
+    failTask: async input => { failure = input; return { status: "queued" }; },
+    completeTask: async () => assert.fail("failed skill must not complete"),
+    renewTask: async () => ({ id: "task-2" })
+  };
+  const worker = new WorkerRuntime({ queue, registry: registry(async () => { throw new Error("controlled failure"); }), workerId: "worker-test" });
+  const result = await worker.runOnce();
+  assert.equal(result.outcome, "failed");
+  assert.equal(failure.error, "controlled failure");
+  assert.equal(failure.leaseToken, "lease-2");
+});
+
+test("worker does not settle a task when its lease renewal is lost", async () => {
+  let completeCalls = 0;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const queue = {
+    claimTask: async () => ({ id: "task-3", skill: "test.echo", input: {}, lease_token: "lease-3" }),
+    renewTask: async () => null,
+    completeTask: async () => { completeCalls++; return {}; },
+    failTask: async () => ({})
+  };
+  const worker = new WorkerRuntime({ queue, registry: registry(async () => { await gate; return { ok: true }; }), workerId: "worker-test", leaseSeconds: 15 });
+  const running = worker.runOnce();
+  await new Promise(resolve => setTimeout(resolve, 5100));
+  release();
+  const result = await running;
+  assert.equal(result.outcome, "lease-lost");
+  assert.equal(completeCalls, 0);
+});
+
+test("worker marks an unavailable skill as failed instead of executing arbitrary code", async () => {
+  let failure;
+  const queue = {
+    claimTask: async () => ({ id: "task-4", skill: "unregistered.skill", input: {}, lease_token: "lease-4" }),
+    failTask: async input => { failure = input; return {}; }
+  };
+  const worker = new WorkerRuntime({ queue, registry: registry(async () => "never"), workerId: "worker-test" });
+  const result = await worker.runOnce();
+  assert.equal(result.outcome, "unsupported-skill");
+  assert.match(failure.error, /does not have registered skill/);
+});
