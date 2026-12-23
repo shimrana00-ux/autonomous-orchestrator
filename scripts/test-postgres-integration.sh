@@ -87,5 +87,18 @@ begin
  if not exists(select 1 from public.orchestration_dead_letters where tenant_id='eleanor-ridge' and task_id=claimed.id and failure_class='permanent') then raise exception 'permanent failure was not dead-lettered'; end if;
 end $permanent_failure_test$;
 SQL
-echo "Self-healing integration passed: exponential retry eligibility, attempt exhaustion, tenant-scoped dead-letter retention, and immediate permanent-failure dead-lettering."
+echo "Self-healing integration passed: exponential retry eligibility, attempt exhaustion, tenant-scoped dead-letter retention, and immediate permanent-failure dead-lettering."\n\n"${PSQL[@]}" <<\x27SQL\x27\n
+-- Replay creates a new queued task and preserves the original dead-letter record.
+do $dead_letter_replay_test$
+declare dead_id bigint; replayed public.orchestration_tasks;
+begin
+ select id into dead_id from public.orchestration_dead_letters where tenant_id='eleanor-ridge' and task_id='integration-permanent-task';
+ if dead_id is null then raise exception 'permanent dead letter missing before replay'; end if;
+ select * into replayed from public.replay_orchestration_dead_letter_for_tenant('eleanor-ridge',dead_id,'integration-operator');
+ if replayed.id is null or replayed.id='integration-permanent-task' or replayed.status<>'queued' or replayed.attempts<>0 then raise exception 'dead-letter replay did not create a fresh queued task'; end if;
+ if not exists(select 1 from public.orchestration_dead_letters where tenant_id='eleanor-ridge' and id=dead_id and task_id='integration-permanent-task') then raise exception 'replay mutated or deleted the original dead letter'; end if;
+ if not exists(select 1 from public.orchestration_events where tenant_id='eleanor-ridge' and task_id=replayed.id and event_type='task.dead_letter_replayed' and payload->>'requested_by'='integration-operator') then raise exception 'replay audit event missing operator attribution'; end if;
+ if (select count(*) from public.orchestration_tasks where tenant_id='eleanor-ridge' and id=replayed.id)<>1 then raise exception 'replay task not persisted'; end if;
+end $dead_letter_replay_test$;
+SQL\necho "Dead-letter replay integration passed: fresh queued task, retained original, and operator-attributed replay event."
 
