@@ -112,6 +112,18 @@ export class SupabaseQueueAdapter {
     return response.status===204?null:response.json();
   }
   async #rpc(name,args){return this.#request(`rpc/${name}`,{method:"POST",body:JSON.stringify(args)});}
+  async acquireCircuitPermit({skill,workerId,failureThreshold=5,resetTimeoutMs=30000,probeLeaseSeconds=120,tenantId=this.tenantId}){
+    const rows=await this.#rpc("acquire_orchestration_circuit_permit",{p_tenant_id:tenantId,p_skill:skill,p_worker_id:workerId,p_failure_threshold:failureThreshold,p_reset_timeout_ms:resetTimeoutMs,p_probe_lease_seconds:probeLeaseSeconds});
+    return rows?.[0]??{allowed:false,state:"unknown",failures:0,retry_at:null,probe_token:null};
+  }
+  async recordCircuitSuccess({skill,probeToken=null,tenantId=this.tenantId}){
+    const rows=await this.#rpc("record_orchestration_circuit_success",{p_tenant_id:tenantId,p_skill:skill,p_probe_token:probeToken});
+    return rows?.[0]??null;
+  }
+  async recordCircuitFailure({skill,failureThreshold=5,resetTimeoutMs=30000,probeToken=null,tenantId=this.tenantId}){
+    const rows=await this.#rpc("record_orchestration_circuit_failure",{p_tenant_id:tenantId,p_skill:skill,p_failure_threshold:failureThreshold,p_reset_timeout_ms:resetTimeoutMs,p_probe_token:probeToken});
+    return rows?.[0]??null;
+  }
   async registerAgent({id,role,skills,tenantId=this.tenantId}){
     const rows=await this.#request(`orchestration_agents?on_conflict=tenant_id,id`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,role,skills,status:"active",updated_at:new Date().toISOString()})});
     return rows?.[0]??null;
