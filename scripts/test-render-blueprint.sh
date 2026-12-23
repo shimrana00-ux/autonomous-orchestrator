@@ -22,6 +22,8 @@ abort "Missing worker service" unless worker
 end
 abort "API health check must use /health" unless api["healthCheckPath"] == "/health"
 abort "API must request tenant API credentials as a secret" unless api.fetch("envVars").any? { |entry| entry["key"] == "TENANT_API_KEYS" && entry["sync"] == false }
+abort "API must expose optional OTLP endpoint as a secret setting" unless api.fetch("envVars").any? { |entry| entry["key"] == "OTEL_EXPORTER_OTLP_ENDPOINT" && entry["sync"] == false }
+abort "API must expose OTLP collector headers as a secret setting" unless api.fetch("envVars").any? { |entry| entry["key"] == "OTEL_EXPORTER_OTLP_HEADERS" && entry["sync"] == false }
 abort "Worker must start the durable worker entrypoint" unless worker["dockerCommand"] == "node src/worker-entry.mjs"
 worker_vars = worker.fetch("envVars").to_h { |entry| [entry.fetch("key"), entry] }
 abort "Worker tenant must be Eleanor Ridge" unless worker_vars.dig("TENANT_ID", "value") == "eleanor-ridge"
