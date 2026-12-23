@@ -211,7 +211,8 @@ const server = createServer(async (req, res) => {
       if (!task) return send(res, 409, { error:"Task lease is missing, expired, or owned by another worker." });
       return send(res, 200, { task });
     }
-    if (req.method === "POST" && url.pathname === "/v1/tasks/run") {\n      if (queueStore) return send(res, 409, { error:"Durable mode uses worker lease claims; use POST /v1/queue/claim." });
+    if (req.method === "POST" && url.pathname === "/v1/tasks/run") {
+      if (queueStore) return send(res, 409, { error:"Durable mode uses worker lease claims; use POST /v1/queue/claim." });
       if (activeRun) return send(res, 409, { error: "A task batch is already running." });
       activeRun = orchestrator.run();
       try { const result = await activeRun; await persistOrchestration(); return send(res, 200, result); }
