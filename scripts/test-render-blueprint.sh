@@ -24,6 +24,7 @@ abort "API health check must use /health" unless api["healthCheckPath"] == "/hea
 abort "API must request tenant API credentials as a secret" unless api.fetch("envVars").any? { |entry| entry["key"] == "TENANT_API_KEYS" && entry["sync"] == false }
 abort "API must expose optional OTLP endpoint as a secret setting" unless api.fetch("envVars").any? { |entry| entry["key"] == "OTEL_EXPORTER_OTLP_ENDPOINT" && entry["sync"] == false }
 abort "API must expose OTLP collector headers as a secret setting" unless api.fetch("envVars").any? { |entry| entry["key"] == "OTEL_EXPORTER_OTLP_HEADERS" && entry["sync"] == false }
+abort "API must configure bounded OTLP log export cadence" unless api.fetch("envVars").any? { |entry| entry["key"] == "OTEL_LOG_EXPORT_INTERVAL_MS" && entry["value"] == "5000" }
 abort "Worker must start the durable worker entrypoint" unless worker["dockerCommand"] == "node src/worker-entry.mjs"
 worker_vars = worker.fetch("envVars").to_h { |entry| [entry.fetch("key"), entry] }
 abort "Worker tenant must be Eleanor Ridge" unless worker_vars.dig("TENANT_ID", "value") == "eleanor-ridge"
@@ -32,6 +33,7 @@ abort "Worker concurrency must default conservatively to one slot" unless worker
 abort "Worker must expose OTLP endpoint as a secret setting" unless worker_vars.dig("OTEL_EXPORTER_OTLP_ENDPOINT", "sync") == false
 abort "Worker must expose OTLP collector headers as a secret setting" unless worker_vars.dig("OTEL_EXPORTER_OTLP_HEADERS", "sync") == false
 abort "Worker metrics export interval must be configured" unless worker_vars.dig("OTEL_METRIC_EXPORT_INTERVAL_MS", "value") == "15000"
+abort "Worker must configure bounded OTLP log export cadence" unless worker_vars.dig("OTEL_LOG_EXPORT_INTERVAL_MS", "value") == "5000"
 api_vars = api.fetch("envVars").to_h { |entry| [entry.fetch("key"), entry] }
 abort "API stale-worker threshold must be configured" unless api_vars.dig("WORKER_STALE_SECONDS", "value") == "60"
 puts "Render Blueprint passed: API, worker, secret references, health check, worker heartbeat cadence, OTLP worker telemetry, stale threshold, deployment ordering, and Ohio region."
