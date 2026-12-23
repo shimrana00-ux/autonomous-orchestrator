@@ -15,7 +15,7 @@ The service reports its active mode at `GET /health` and `GET /v1/metrics`.
 - `supabase-pgvector`: semantic memory records persist after `migrations/001_pgvector.sql`.
 - `supabase-normalized-lease-queue`: agent, task, and event records use normalized tables after `migrations/003_normalized_queue.sql`. Workers claim queued or expired tasks using `FOR UPDATE SKIP LOCKED`; a lease token/owner check prevents stale workers from completing tasks after lease expiry or reassignment. Idempotency keys make enqueue retries safe. This supports multiple workers sharing one database.
 
-The current implementation restores a persisted snapshot at startup and saves task state transitions during execution. Unit and adapter tests cover snapshot recovery and the Supabase REST contract; a live Supabase migration and real-database restart test have not yet been run because no project credentials are configured here.
+The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. Unit and adapter tests cover lease RPC request construction, snapshot compatibility, and API behavior; a live Supabase migration and real-database concurrency/restart test have not yet been run because no project credentials are configured here.
 
 ## Database and embeddings
 
@@ -45,7 +45,7 @@ These endpoints are not a substitute for external uptime monitoring, log retenti
 ## Current production blockers
 
 - The durable worker queue requires a live Supabase project and service-role credentials; integration tests against an actual provisioned database remain a deployment gate.
-- There is no built-in rate limiter, distributed scheduler, or multi-instance coordination.
+- There is no built-in rate limiter or independent distributed scheduler; multiple API instances can coordinate task claims through the shared Supabase queue.
 - There is no configured production hosting target or runtime secret set in this repository.
 - External research/source retrieval and publishing integrations are not connected.
 - No production readiness claim should be made until these items are addressed and tested for the intended deployment.
