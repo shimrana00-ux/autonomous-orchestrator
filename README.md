@@ -6,13 +6,13 @@ A modular, testable foundation for persistent multi-agent orchestration and sema
 
 - Capability-aware agent assignment (workers only receive skills they explicitly support).
 - Dependency-aware task scheduling with bounded concurrency.
-- Retry limits and terminal failure propagation.
+- Retry limits, durable exponential backoff with jitter, terminal failure propagation, and tenant-scoped dead-letter retention.
 - Deadlock protection: unresolved dependencies and unstaffed skills become blocked instead of spinning forever.
 - Semantic vector similarity and configurable deduplication decisions.
 - Brand-isolated memory search.
 - Supabase PostgreSQL + pgvector semantic-memory persistence.
 - Supabase normalized agent, task, and event tables with transactional worker leases, idempotent enqueue, and stale-lease recovery.
-- Lease-aware autonomous worker runtime with polling, periodic lease renewal, durable liveness heartbeats, task-outcome telemetry, capability registration, graceful shutdown, and failure settlement.
+- Lease-aware autonomous worker runtime with polling, periodic lease renewal, durable liveness heartbeats, per-skill circuit breakers, task-outcome telemetry, capability registration, graceful shutdown, and failure settlement.
 - Tenant-scoped worker operations endpoints with online/busy/draining/stale classification, heartbeat age, queue throughput, stalled-task detection, and lease-recovery signals.
 - Same-origin operations dashboard at `/ops`; tenant tokens remain in browser-tab memory and are never stored in local storage.
 - Queue observability including oldest queued task timestamp and queue age in authenticated metrics.
@@ -60,9 +60,9 @@ Configure the service before production use:
 - `WORKER_LEASE_SECONDS`: worker lease duration (15–900 seconds; default 60).
 - `WORKER_POLL_INTERVAL_MS`: idle queue polling interval (default 1500).
 - `WORKER_HEARTBEAT_INTERVAL_MS`: durable worker liveness heartbeat interval (default 15000).
-- `WORKER_STALE_SECONDS`: API threshold for classifying a worker heartbeat as stale (default 60).
+- `WORKER_STALE_SECONDS`: API threshold for classifying a worker heartbeat as stale (default 60).\n- `WORKER_CIRCUIT_FAILURE_THRESHOLD`: consecutive skill failures before opening its worker-local circuit (default 5).\n- `WORKER_CIRCUIT_RESET_MS`: cooldown before one half-open probe is allowed (default 30000).
 
-Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `migrations/003_normalized_queue.sql`, `migrations/004_tenant_security.sql`, and `migrations/005_worker_observability.sql` to a Supabase project before enabling persistent memory and durable workers. The vector migration uses 1,536-dimensional embeddings; use a matching embedding model/output dimension. Migration 004 adds tenant-scoped composite keys and tenant-aware queue/memory RPCs. With Supabase configured, agent registrations, tasks, and events use normalized tables. Workers claim tasks through transactional RPCs with leases; idempotency keys prevent duplicate enqueue, and expired leases can be reclaimed. Run a durable worker as a separate long-lived process with `npm run startWorker`. It registers its built-in capabilities, claims matching tasks, renews leases while handlers execute, and only settles tasks with its current lease token. Run multiple worker processes or hosting instances against the same Supabase queue. Each process generates a unique identity suffix, and each slot has its own identity. `WORKER_CONCURRENCY` bounds slots per process from 1 to 32; start conservatively and increase only after observing queue lag, task duration, provider rate limits, and memory/CPU. The database lease claim remains the coordination point, so instances do not need a shared in-memory coordinator. Without Supabase, the local development scheduler remains process-local.
+Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `migrations/003_normalized_queue.sql`, `migrations/004_tenant_security.sql`, and `migrations/005_worker_observability.sql`, then `migrations/006_self_healing_queue.sql`, to a Supabase project before enabling persistent memory and durable workers. The vector migration uses 1,536-dimensional embeddings; use a matching embedding model/output dimension. Migration 004 adds tenant-scoped composite keys and tenant-aware queue/memory RPCs. With Supabase configured, agent registrations, tasks, and events use normalized tables. Workers claim tasks through transactional RPCs with leases; idempotency keys prevent duplicate enqueue, and expired leases are rescheduled with backoff or dead-lettered at the attempt limit. Run a durable worker as a separate long-lived process with `npm run startWorker`. It registers its built-in capabilities, claims matching tasks, renews leases while handlers execute, and only settles tasks with its current lease token. Run multiple worker processes or hosting instances against the same Supabase queue. Each process generates a unique identity suffix, and each slot has its own identity. `WORKER_CONCURRENCY` bounds slots per process from 1 to 32; start conservatively and increase only after observing queue lag, task duration, provider rate limits, and memory/CPU. The database lease claim remains the coordination point, so instances do not need a shared in-memory coordinator. Without Supabase, the local development scheduler remains process-local.
 
 ## API
 
