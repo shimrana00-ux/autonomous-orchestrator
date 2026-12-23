@@ -151,3 +151,20 @@ begin
 end $circuit_defer_test$;
 SQL
 echo "Circuit deferral integration passed: lease-fenced release and preserved execution attempts."
+
+"${PSQL[@]}" <<'SQL'
+insert into public.orchestration_tasks(id,tenant_id,skill,input,priority,max_attempts,idempotency_key,trace_id)
+values('integration-trace-task','eleanor-ridge','integration.echo','{"case":"trace"}',3000,2,'integration-trace-key','0123456789abcdef0123456789abcdef')
+on conflict(tenant_id,id) do nothing;
+do $trace_context_test$
+declare claimed public.orchestration_tasks; completed public.orchestration_tasks;
+begin
+ select * into claimed from public.claim_orchestration_task_for_tenant('eleanor-ridge','integration-worker-a',30);
+ if claimed.id<>'integration-trace-task' or claimed.trace_id<>'0123456789abcdef0123456789abcdef' then
+  raise exception 'trace context did not survive durable enqueue and worker claim';
+ end if;
+ select * into completed from public.complete_orchestration_task_for_tenant('eleanor-ridge',claimed.id,'integration-worker-a',claimed.lease_token,'{"trace_verified":true}');
+ if completed.id is null or completed.trace_id<>claimed.trace_id then raise exception 'trace context was lost after settlement'; end if;
+end $trace_context_test$;
+SQL
+echo "Distributed trace integration passed: trace ID persisted across enqueue, claim, and settlement."
