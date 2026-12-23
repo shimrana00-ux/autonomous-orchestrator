@@ -6,7 +6,8 @@ const SLO_WINDOW_MS=15*60*1000;
 
 export function traceContext(headers={}) {
   const raw=String(headers.traceparent||"");
-  const match=/^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i.exec(raw);\n  const validMatch=match&&match[1]!=="00000000000000000000000000000000"&&match[2]!=="0000000000000000";
+  const match=/^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i.exec(raw);
+  const validMatch=match&&match[1]!=="00000000000000000000000000000000"&&match[2]!=="0000000000000000";
   const traceId=validMatch?match[1].toLowerCase():randomUUID().replaceAll("-","");
   const parentSpanId=validMatch?match[2].toLowerCase():null;
   const requestId=typeof headers["x-request-id"]==="string"&&/^[a-zA-Z0-9._:-]{1,128}$/.test(headers["x-request-id"])?headers["x-request-id"]:randomUUID();
