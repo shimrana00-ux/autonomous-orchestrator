@@ -15,7 +15,7 @@ The service reports its active mode at `GET /health` and `GET /v1/metrics`.
 - `supabase-pgvector`: semantic memory records persist after `migrations/001_pgvector.sql`.
 - `supabase-normalized-lease-queue`: agent, task, and event records use normalized tables after `migrations/004_tenant_security.sql`. Workers claim queued or expired tasks using `FOR UPDATE SKIP LOCKED`; a lease token/owner check prevents stale workers from completing tasks after lease expiry or reassignment. Idempotency keys make enqueue retries safe. This supports multiple workers sharing one database.
 
-The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. The GitHub Actions integration job provisions disposable PostgreSQL 16 with pgvector, applies all three migrations, and exercises real database RPC behavior including concurrent `SKIP LOCKED` claims, lease renewal, fencing, and expired-lease recovery. This validates the migration and queue logic against PostgreSQL, but it is not a test against the user's actual Supabase project or production credentials.
+The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. The GitHub Actions integration job provisions disposable PostgreSQL 16 with pgvector, applies all four migrations, and exercises real database RPC behavior including concurrent `SKIP LOCKED` claims, lease renewal, fencing, and expired-lease recovery. This validates the migration and queue logic against PostgreSQL, but it is not a test against the user's actual Supabase project or production credentials.
 
 ## Autonomous worker runtime
 
@@ -32,7 +32,7 @@ Apply migrations `001_pgvector.sql`, `002_orchestration_state.sql`, `003_normali
 ## Health and telemetry
 
 - `GET /health` is an unauthenticated liveness-style endpoint and reports configured adapters and skill names.
-- `GET /v1/metrics` is authenticated and reports current agent/task counts, status totals, active execution, skills, and both memory and orchestration storage modes.
+- `GET /v1/metrics` requires `metrics:read` and reports tenant-scoped agent/task counts, status totals, active execution, skills, and storage modes.
 - `GET /v1/events` requires `audit:read` and returns tenant-filtered queue history.\n- `GET /v1/security/audit` requires `audit:read` and returns tenant-filtered security access/authorization events.
 
 The API uses scoped tenant credentials, constant-time token digest comparison, per-tenant/IP request budgets, secure response headers, and a tenant-filtered audit log. Supabase mode persists audit events in `security_audit_events`; ephemeral mode retains a bounded in-process audit buffer. The built-in rate limiter is process-local, so horizontally scaled deployments must also enforce shared limits at an API gateway or distributed limiter. These endpoints are not a substitute for external uptime monitoring, log retention, alerting, or durable metrics. Avoid exposing the authenticated routes directly to browsers or untrusted networks.
@@ -51,7 +51,7 @@ The API uses scoped tenant credentials, constant-time token digest comparison, p
 ## Current production blockers
 
 - A real Supabase project, service-role credentials, and deployment target are not configured in this repository. Tenant isolation and durable audit behavior are implemented in migration 004 and exercised against disposable PostgreSQL in CI, but must still be applied and verified in the intended Supabase project. The disposable PostgreSQL CI integration suite validates schema and concurrent queue semantics, but real Supabase authentication/RLS configuration, network behavior, sustained load, and production shutdown still require environment-specific verification.
-- There is no built-in rate limiter or independent distributed scheduler; multiple API instances can coordinate task claims through the shared Supabase queue.
+- The built-in API rate limiter is process-local, not distributed. Multi-instance deployments need a shared gateway/distributed limiter; multiple API instances can coordinate task claims through the shared Supabase queue.
 - There is no configured production hosting target or runtime secret set in this repository.
 - External research/source retrieval and publishing integrations are not connected.
 - No production readiness claim should be made until these items are addressed and tested for the intended deployment.
