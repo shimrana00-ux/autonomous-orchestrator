@@ -1,10 +1,11 @@
 import { createServer } from "node:http";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { createSecurity, requiredScope } from "./security.mjs";
 import { AgentOrchestrator, InMemoryMemoryStore, SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 
 const port = Number(process.env.PORT || 8787);
-const apiKey = process.env.SUPER_INTELLIGENCE_API_KEY;
+const security = createSecurity({ maxRequests:Number(process.env.API_RATE_LIMIT_PER_MINUTE || 120) });
 const useSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 const store = useSupabase ? new SupabaseMemoryAdapter() : new InMemoryMemoryStore();
 const orchestrationStore = useSupabase ? new SupabaseOrchestrationAdapter() : null;
@@ -69,14 +70,8 @@ async function persistOrchestration(snapshot = orchestrator.exportState()) {
 }
 let activeRun = null;
 
-function authorized(req) {
-  if (!apiKey) return process.env.NODE_ENV !== "production";
-  const supplied = req.headers.authorization?.replace(/^Bearer\s+/i, "") || "";
-  const a = Buffer.from(supplied), b = Buffer.from(apiKey);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 function send(res, status, payload) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options":"nosniff", "x-frame-options":"DENY", "referrer-policy":"no-referrer", "permissions-policy":"camera=(), microphone=(), geolocation=()" });
   res.end(JSON.stringify(payload));
 }
 class HttpError extends Error {
@@ -130,7 +125,26 @@ const server = createServer(async (req, res) => {
       registeredSkills: registry.list().map(skill => skill.name)
     });
   }
-  if (!authorized(req)) return send(res, 401, { error: "Unauthorized. Configure SUPER_INTELLIGENCE_API_KEY and send a bearer token." });
+  const credential = security.authenticate(req);
+  if (!credential) {
+    security.record({tenantId:null,action:"auth.denied",method:req.method,path:url.pathname});
+    return send(res,401,{error:"Unauthorized. Provide a valid bearer token."});
+  }
+  const scope = requiredScope(req.method,url.pathname);
+  if (!security.hasScope(credential,scope)) {
+    security.record({tenantId:credential.tenantId,action:"scope.denied",method:req.method,path:url.pathname,requiredScope:scope});
+    return send(res,403,{error:"Forbidden. The credential lacks the required permission.",requiredScope:scope});
+  }
+  const rate = security.allowRateLimit(credential.tenantId+":"+(req.socket.remoteAddress || "unknown"));
+  res.setHeader("x-ratelimit-limit",String(Number(process.env.API_RATE_LIMIT_PER_MINUTE || 120)));
+  res.setHeader("x-ratelimit-remaining",String(rate.remaining));
+  res.setHeader("x-ratelimit-reset",String(Math.ceil(rate.resetAt/1000)));
+  if (!rate.allowed) {
+    security.record({tenantId:credential.tenantId,action:"rate_limit.exceeded",method:req.method,path:url.pathname});
+    return send(res,429,{error:"Rate limit exceeded. Retry after the current window."});
+  }
+  security.record({tenantId:credential.tenantId,action:"request.accepted",method:req.method,path:url.pathname});
+  req.tenantId=credential.tenantId;
   try {
     if (req.method === "POST" && url.pathname === "/v1/memories") {
       const input = await body(req);
@@ -151,6 +165,7 @@ const server = createServer(async (req, res) => {
       const matches = await store.search({ embedding: vector, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
       return send(res, 200, { matches: matches.map(m => ({ ...m, decision: similarityDecision(Number(m.similarity)) })) });
     }
+    if (req.method === "GET" && url.pathname === "/v1/security/audit") return send(res,200,{events:security.auditEvents({limit:url.searchParams.get("limit")})});
     if (req.method === "GET" && url.pathname === "/v1/skills") return send(res, 200, { skills: registry.list() });
     if (req.method === "POST" && url.pathname === "/v1/agents") {
       const input = await body(req);
