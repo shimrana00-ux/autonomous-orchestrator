@@ -11,6 +11,8 @@ test("trace context accepts W3C traceparent and rejects malformed context",()=>{
  assert.match(fresh.traceId,/^[0-9a-f]{32}$/);
  assert.match(fresh.spanId,/^[0-9a-f]{16}$/);
  assert.notEqual(fresh.requestId,"bad request");
+ const zeroParent=traceContext({traceparent:"00-0123456789abcdef0123456789abcdef-0000000000000000-01"});
+ assert.notEqual(zeroParent.traceId,"0123456789abcdef0123456789abcdef");
 });
 
 test("route normalization removes high-cardinality identifiers",()=>{
