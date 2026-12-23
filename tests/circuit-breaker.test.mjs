@@ -1,0 +1,6 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { CircuitBreaker, CircuitOpenError } from "../src/circuit-breaker.mjs";
+test("opens at threshold and permits one half-open probe after cooldown",()=>{let now=1000;const b=new CircuitBreaker({failureThreshold:2,resetTimeoutMs:5000,clock:()=>now});assert.equal(b.canExecute(),true);b.recordFailure();assert.equal(b.snapshot().state,"closed");b.recordFailure();assert.equal(b.snapshot().state,"open");assert.equal(b.canExecute(),false);now+=5000;assert.equal(b.canExecute(),true);assert.equal(b.snapshot().state,"half-open");assert.equal(b.canExecute(),false);b.recordSuccess();assert.deepEqual(b.snapshot(),{state:"closed",failures:0,retryAt:null});});
+test("failed half-open probe reopens with a fresh cooldown",()=>{let now=0;const b=new CircuitBreaker({failureThreshold:1,resetTimeoutMs:1000,clock:()=>now});b.recordFailure();now=1000;assert.equal(b.canExecute(),true);b.recordFailure();assert.equal(b.snapshot().state,"open");assert.equal(b.retryAt,2000);});
+test("validates breaker policy and exposes retry timing",()=>{assert.throws(()=>new CircuitBreaker({failureThreshold:0}),/failureThreshold/);assert.throws(()=>new CircuitBreaker({resetTimeoutMs:10}),/resetTimeoutMs/);const e=new CircuitOpenError("memory.search",1234);assert.equal(e.code,"CIRCUIT_OPEN");assert.equal(e.retryAt,1234);});
