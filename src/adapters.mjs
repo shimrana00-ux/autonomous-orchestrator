@@ -29,11 +29,11 @@ export class SupabaseMemoryAdapter {
     return response.status === 204 ? null : response.json();
   }
   async upsert(record) {
-    const row = { id: record.id, brand: record.brand, title: record.title, summary: record.summary, pillar: record.pillar, tags: record.tags, source_urls: record.sourceUrls, status: record.status, published_at: record.publishedAt, embedding: record.embedding, metadata: record.metadata };
+    const row = { tenant_id:record.tenantId || "eleanor-ridge", id: record.id, brand: record.brand, title: record.title, summary: record.summary, pillar: record.pillar, tags: record.tags, source_urls: record.sourceUrls, status: record.status, published_at: record.publishedAt, embedding: record.embedding, metadata: record.metadata };
     return this.#request("content_memory?on_conflict=id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body: JSON.stringify(row) });
   }
-  async search({ embedding, brand, pillar, since, limit = 5 }) {
-    return this.#request("rpc/search_content_memory", { method: "POST", body: JSON.stringify({ query_embedding: embedding, filter_brand: brand, filter_pillar: pillar ?? null, since_at: since ?? null, match_count: limit }) });
+  async search({ embedding, brand, tenantId = "eleanor-ridge", pillar, since, limit = 5 }) {
+    return this.#request("rpc/search_content_memory_for_tenant", { method:"POST", body:JSON.stringify({ query_embedding:embedding, filter_tenant_id:tenantId, filter_brand:brand, filter_pillar:pillar ?? null, since_at:since ?? null, match_count:limit }) });
   }
 }
 
@@ -102,61 +102,31 @@ export class SupabaseOrchestrationAdapter {
 
 
 export class SupabaseQueueAdapter {
-  constructor({ url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY, fetchImpl = fetch } = {}) {
+  constructor({ url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY, fetchImpl = fetch, tenantId = process.env.TENANT_ID || "eleanor-ridge" } = {}) {
     if (!url || !serviceKey) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
-    this.url = url.replace(/\/$/, "");
-    this.key = serviceKey;
-    this.fetch = fetchImpl;
+    this.url=url.replace(/\/$/,""); this.key=serviceKey; this.fetch=fetchImpl; this.tenantId=tenantId;
   }
-  async #request(path, options = {}) {
-    const response = await this.fetch(`${this.url}/rest/v1/${path}`, {
-      ...options,
-      headers: { apikey:this.key, Authorization:`Bearer ${this.key}`, "Content-Type":"application/json", ...(options.headers || {}) }
-    });
-    if (!response.ok) throw new Error(`Supabase queue storage returned ${response.status}: ${(await response.text()).slice(0,300)}`);
-    return response.status === 204 ? null : response.json();
+  async #request(path,options={}) {
+    const response=await this.fetch(`${this.url}/rest/v1/${path}`,{...options,headers:{apikey:this.key,Authorization:`Bearer ${this.key}`,"Content-Type":"application/json",...(options.headers||{})}});
+    if(!response.ok) throw new Error(`Supabase queue storage returned ${response.status}: ${(await response.text()).slice(0,300)}`);
+    return response.status===204?null:response.json();
   }
-  async #rpc(name, args) { return this.#request(`rpc/${name}`, { method:"POST", body:JSON.stringify(args) }); }
-  async registerAgent({ id, role, skills }) {
-    const rows = await this.#request("orchestration_agents?on_conflict=id", {
-      method:"POST", headers:{ Prefer:"resolution=merge-duplicates,return=representation" },
-      body:JSON.stringify({ id, role, skills, status:"active", updated_at:new Date().toISOString() })
-    });
-    return rows?.[0] ?? null;
+  async #rpc(name,args){return this.#request(`rpc/${name}`,{method:"POST",body:JSON.stringify(args)});}
+  async registerAgent({id,role,skills,tenantId=this.tenantId}){
+    const rows=await this.#request(`orchestration_agents?on_conflict=id&tenant_id=eq.${encodeURIComponent(tenantId)}`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,role,skills,status:"active",updated_at:new Date().toISOString()})});
+    return rows?.[0]??null;
   }
-  async listAgents() { return this.#request("orchestration_agents?select=id,role,skills,status,created_at,updated_at&order=created_at.asc"); }
-  async enqueueTask({ id, skill, input = {}, dependsOn = [], priority = 0, idempotencyKey = null, maxAttempts = 2 }) {
-    const rows = await this.#request("orchestration_tasks?on_conflict=idempotency_key&select=*", {
-      method:"POST", headers:{ Prefer:"resolution=ignore-duplicates,return=representation" },
-      body:JSON.stringify({ id, skill, input, depends_on:dependsOn, priority, status:"queued", attempts:0, max_attempts:maxAttempts, idempotency_key:idempotencyKey })
-    });
-    if (rows?.[0]) return rows[0];
-    if (idempotencyKey) {
-      const existing = await this.#request(`orchestration_tasks?idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=*`);
-      if (existing?.[0]) return existing[0];
-    }
-    throw new Error("Task was not inserted; verify its ID and idempotency key.");
+  async listAgents({tenantId=this.tenantId}={}){return this.#request(`orchestration_agents?tenant_id=eq.${encodeURIComponent(tenantId)}&select=id,tenant_id,role,skills,status,created_at,updated_at&order=created_at.asc`);}
+  async enqueueTask({id,skill,input={},dependsOn=[],priority=0,idempotencyKey=null,maxAttempts=2,tenantId=this.tenantId}){
+    const rows=await this.#request(`orchestration_tasks?on_conflict=tenant_id,idempotency_key&select=*&tenant_id=eq.${encodeURIComponent(tenantId)}`,{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,skill,input,depends_on:dependsOn,priority,status:"queued",attempts:0,max_attempts:maxAttempts,idempotency_key:idempotencyKey})});
+    if(rows?.[0])return rows[0];
+    if(idempotencyKey){const existing=await this.#request(`orchestration_tasks?tenant_id=eq.${encodeURIComponent(tenantId)}&idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=*`);if(existing?.[0])return existing[0];}
+    throw new Error("Task was not inserted; verify its ID and tenant-scoped idempotency key.");
   }
-  async listTasks({ limit = 200 } = {}) {
-    return this.#request(`orchestration_tasks?select=*&order=created_at.desc&limit=${Math.max(1,Math.min(1000,Number(limit)||200))}`);
-  }
-  async claimTask({ workerId, leaseSeconds = 60 }) {
-    const rows = await this.#rpc("claim_orchestration_task", { p_worker_id:workerId, p_lease_seconds:leaseSeconds });
-    return rows?.[0] ?? null;
-  }
-  async completeTask({ taskId, workerId, leaseToken, result }) {
-    const rows = await this.#rpc("complete_orchestration_task", { p_task_id:taskId, p_worker_id:workerId, p_lease_token:leaseToken, p_result:result ?? null });
-    return rows?.[0] ?? null;
-  }
-  async failTask({ taskId, workerId, leaseToken, error }) {
-    const rows = await this.#rpc("fail_orchestration_task", { p_task_id:taskId, p_worker_id:workerId, p_lease_token:leaseToken, p_error:String(error).slice(0,2000) });
-    return rows?.[0] ?? null;
-  }
-  async renewTask({ taskId, workerId, leaseToken, leaseSeconds = 60 }) {
-    const rows = await this.#rpc("renew_orchestration_task_lease", { p_task_id:taskId, p_worker_id:workerId, p_lease_token:leaseToken, p_lease_seconds:leaseSeconds });
-    return rows?.[0] ?? null;
-  }
-  async listEvents({ limit = 200 } = {}) {
-    return this.#request(`orchestration_events?select=*&order=created_at.desc&limit=${Math.max(1,Math.min(1000,Number(limit)||200))}`);
-  }
+  async listTasks({limit=200,tenantId=this.tenantId}={}){return this.#request(`orchestration_tasks?tenant_id=eq.${encodeURIComponent(tenantId)}&select=*&order=created_at.desc&limit=${Math.max(1,Math.min(1000,Number(limit)||200))}`);}
+  async claimTask({workerId,leaseSeconds=60,tenantId=this.tenantId}){const rows=await this.#rpc("claim_orchestration_task_for_tenant",{p_tenant_id:tenantId,p_worker_id:workerId,p_lease_seconds:leaseSeconds});return rows?.[0]??null;}
+  async completeTask({taskId,workerId,leaseToken,result,tenantId=this.tenantId}){const rows=await this.#rpc("complete_orchestration_task_for_tenant",{p_tenant_id:tenantId,p_task_id:taskId,p_worker_id:workerId,p_lease_token:leaseToken,p_result:result??null});return rows?.[0]??null;}
+  async failTask({taskId,workerId,leaseToken,error,tenantId=this.tenantId}){const rows=await this.#rpc("fail_orchestration_task_for_tenant",{p_tenant_id:tenantId,p_task_id:taskId,p_worker_id:workerId,p_lease_token:leaseToken,p_error:String(error).slice(0,2000)});return rows?.[0]??null;}
+  async renewTask({taskId,workerId,leaseToken,leaseSeconds=60,tenantId=this.tenantId}){const rows=await this.#rpc("renew_orchestration_task_lease_for_tenant",{p_tenant_id:tenantId,p_task_id:taskId,p_worker_id:workerId,p_lease_token:leaseToken,p_lease_seconds:leaseSeconds});return rows?.[0]??null;}
+  async listEvents({limit=200,tenantId=this.tenantId}={}){return this.#request(`orchestration_events?tenant_id=eq.${encodeURIComponent(tenantId)}&select=*&order=created_at.desc&limit=${Math.max(1,Math.min(1000,Number(limit)||200))}`);}
 }
