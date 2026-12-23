@@ -92,3 +92,28 @@ test("worker publishes busy and online heartbeats with the latest task outcome",
  assert.equal(beats[2].lastTaskOutcome,"completed");
  assert.equal(beats[2].tenantId,"tenant-hb");
 });
+
+test("worker opens a skill circuit after repeated failures and safely defers later work", async () => {
+  let handlerCalls = 0;
+  let taskNumber = 0;
+  const failures = [];
+  const queue = {
+    claimTask: async () => ({ id: `breaker-task-${++taskNumber}`, skill: "test.echo", input: {}, lease_token: `lease-${taskNumber}` }),
+    failTask: async input => { failures.push(input); return { status: "queued" }; },
+    completeTask: async () => assert.fail("failing skill must not complete")
+  };
+  const worker = new WorkerRuntime({
+    queue, registry: registry(async () => { handlerCalls++; throw new Error("provider unavailable"); }),
+    workerId: "worker-breaker", circuitFailureThreshold: 1, circuitResetTimeoutMs: 60000,
+    logger: { error() {}, warn() {} }
+  });
+  const first = await worker.runOnce();
+  const second = await worker.runOnce();
+  assert.equal(first.outcome, "failed");
+  assert.equal(second.outcome, "circuit-open");
+  assert.equal(handlerCalls, 1);
+  assert.equal(failures.length, 2);
+  assert.equal(failures[0].failureClass, "execution");
+  assert.equal(failures[1].failureClass, "circuit_open");
+  assert.equal(worker.circuitFor("test.echo").snapshot().state, "open");
+});
