@@ -104,7 +104,8 @@ const workers = buildWorkerPool({
     circuitFailureThreshold: Number(process.env.WORKER_CIRCUIT_FAILURE_THRESHOLD || 5),
     circuitResetTimeoutMs: Number(process.env.WORKER_CIRCUIT_RESET_MS || 30000),
     telemetry: workerTelemetry,
-    tracer: traceExporter
+    tracer: traceExporter,
+    logger
   })
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
