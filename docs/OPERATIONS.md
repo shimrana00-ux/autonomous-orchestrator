@@ -15,7 +15,7 @@ The service reports its active mode at `GET /health` and `GET /v1/metrics`.
 - `supabase-pgvector`: semantic memory records persist after `migrations/001_pgvector.sql`.
 - `supabase-normalized-lease-queue`: agent, task, and event records use normalized tables after `migrations/004_tenant_security.sql`. Workers claim queued or expired tasks using `FOR UPDATE SKIP LOCKED`; a lease token/owner check prevents stale workers from completing tasks after lease expiry or reassignment. Idempotency keys make enqueue retries safe. This supports multiple workers sharing one database.
 
-The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. The GitHub Actions integration job provisions disposable PostgreSQL 16 with pgvector, applies all six migrations, and exercises real database RPC behavior including concurrent `SKIP LOCKED` claims, lease renewal, fencing, and expired-lease recovery. This validates the migration and queue logic against PostgreSQL, but it is not a test against the user's actual Supabase project or production credentials.
+The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. The GitHub Actions integration job provisions disposable PostgreSQL 16 with pgvector, applies all eight migrations, and exercises real database RPC behavior including concurrent `SKIP LOCKED` claims, lease renewal, fencing, and expired-lease recovery. This validates the migration and queue logic against PostgreSQL, but it is not a test against the user's actual Supabase project or production credentials.
 
 ## Autonomous worker runtime
 
@@ -64,7 +64,7 @@ Release sequence:
 
 1. Confirm a successful **Super Intelligence CI** run exists for the exact commit being released.
 2. Validate that all production secrets exist without printing their values.
-3. Generate six timestamped Supabase CLI migrations directly from the reviewed SQL in `migrations/`.
+3. Generate eight timestamped Supabase CLI migrations directly from the reviewed SQL in `migrations/`.
 4. Inspect remote migration history, apply pending migrations with Supabase CLI, and inspect the history again.
 5. Build a non-root Node.js 22 container and publish immutable commit-SHA and `latest` tags to `ghcr.io/<owner>/<repository>`, including build provenance and an SBOM.
 6. Run read-only HTTPS smoke checks against `/health`, authenticated `/v1/metrics`, and authenticated `/v1/security/audit`. The checks fail unless the API reports persistent Supabase pgvector and normalized queue storage.
