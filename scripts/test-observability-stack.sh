@@ -37,7 +37,11 @@ const titles=dashboard.panels.map(panel=>panel.title);
 for(const title of ["API requests / second","5xx error rate","Aggregated rolling availability","p95 API latency","Active alerts and recent state","Alert firing history (Prometheus retention: 30 days)"])if(!titles.includes(title))throw new Error("Missing Grafana panel: "+title);
 if(!dashboard.panels.some(panel=>panel.type==="alertlist"))throw new Error("Grafana active alert panel missing");
 if(!dashboard.panels.some(panel=>panel.type==="state-timeline"))throw new Error("Grafana alert state history panel missing");
-console.log("Grafana dashboard passed: request rate, errors, availability, latency, active alerts, and alert history.");
+const workerPanels=["Worker slots currently in flight","Worker replicas reporting","Task failures / 5m","Lease renewal failures / 5m","Worker task throughput by replica and outcome","Queue wait latency p95 by replica","Execution latency p95 by replica","Worker heartbeat failure rate","Task throughput by skill and outcome","Provider circuit denials by replica"];
+for(const title of workerPanels)if(!titles.includes(title))throw new Error("Missing worker-fleet panel: "+title);
+for(const name of ["worker","skill"])if(!dashboard.templating.list.some(variable=>variable.name===name&&variable.type==="query"))throw new Error("Missing worker dashboard filter: "+name);
+for(const panel of dashboard.panels.filter(panel=>panel.title.includes("Worker")||panel.title.includes("worker")||panel.title.includes("Task throughput")||panel.title.includes("Queue wait")||panel.title.includes("Execution latency")||panel.title.includes("Provider circuit")||panel.title.includes("Lease renewal")))if(panel.targets?.some(target=>!target.expr.includes("service_instance_id")&&!target.expr.includes("skill")))throw new Error("Worker panel missing replica or skill dimension: "+panel.title);
+console.log("Grafana dashboard passed: API and worker-fleet panels, replica/skill filters, latency, throughput, heartbeat, circuit, and alert history.");
 NODE
 
 if ! docker compose version >/dev/null 2>&1; then
