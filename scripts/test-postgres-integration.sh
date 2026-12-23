@@ -100,5 +100,6 @@ begin
  if not exists(select 1 from public.orchestration_events where tenant_id='eleanor-ridge' and task_id=replayed.id and event_type='task.dead_letter_replayed' and payload->>'requested_by'='integration-operator') then raise exception 'replay audit event missing operator attribution'; end if;
  if (select count(*) from public.orchestration_tasks where tenant_id='eleanor-ridge' and id=replayed.id)<>1 then raise exception 'replay task not persisted'; end if;
 end $dead_letter_replay_test$;
-SQL\necho "Dead-letter replay integration passed: fresh queued task, retained original, and operator-attributed replay event."
+SQL
+echo "Dead-letter replay integration passed: fresh queued task, retained original, and operator-attributed replay event."
 
