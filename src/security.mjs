@@ -47,6 +47,7 @@ export function createSecurity({ env = process.env, now = () => Date.now(), wind
       return {allowed:true,remaining:maxRequests-1,resetAt:current+windowMs};
     }
     prior.count += 1;
+    if (buckets.size > 10000) for (const [bucketKey,bucket] of buckets) if (current-bucket.startedAt>=windowMs) buckets.delete(bucketKey);
     return {allowed:prior.count<=maxRequests,remaining:Math.max(0,maxRequests-prior.count),resetAt:prior.startedAt+windowMs};
   }
   function record(event) {
