@@ -121,6 +121,53 @@ export class AgentOrchestrator {
   events(limit = 100) { return structuredClone(this.#events.slice(-Math.max(1, Math.min(1000, limit)))); }
   tasks() { return [...this.#tasks.values()].map(value => structuredClone(value)); }
   agents() { return [...this.#agents.values()].map(a => ({ id: a.id, role: a.role, skills: [...a.skills], active: a.active })); }
+  exportState() {
+    return {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      agents: this.agents(),
+      tasks: this.tasks(),
+      events: this.events(1000)
+    };
+  }
+  restoreState(snapshot) {
+    if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.agents) ||
+        !Array.isArray(snapshot.tasks) || !Array.isArray(snapshot.events)) {
+      throw new TypeError("Invalid orchestration state snapshot.");
+    }
+    const agents = new Map();
+    for (const agent of snapshot.agents) {
+      if (!agent || typeof agent.id !== "string" || typeof agent.role !== "string" ||
+          !Array.isArray(agent.skills) || agents.has(agent.id) ||
+          agent.skills.some(skill => typeof skill !== "string" || !this.registry.get(skill))) {
+        throw new TypeError("Invalid agent in orchestration state snapshot.");
+      }
+      agents.set(agent.id, { id: agent.id, role: agent.role, skills: new Set(agent.skills), active: false });
+    }
+    const tasks = new Map();
+    for (const source of snapshot.tasks) {
+      if (!source || typeof source.id !== "string" || typeof source.skill !== "string" ||
+          !this.registry.get(source.skill) || !["queued", "running", "completed", "failed", "blocked"].includes(source.status) ||
+          !Array.isArray(source.dependsOn) || tasks.has(source.id)) {
+        throw new TypeError("Invalid task in orchestration state snapshot.");
+      }
+      const task = structuredClone(source);
+      if (task.status === "running") {
+        task.status = task.attempts < this.maxAttempts ? "queued" : "failed";
+        task.error = "Execution was interrupted by a process restart.";
+      }
+      tasks.set(task.id, task);
+    }
+    const events = snapshot.events.slice(-1000);
+    if (events.some(event => !event || typeof event.type !== "string" || typeof event.at !== "string")) {
+      throw new TypeError("Invalid event in orchestration state snapshot.");
+    }
+    this.#agents = agents;
+    this.#tasks = tasks;
+    this.#events = structuredClone(events);
+    this.#event("orchestration.restored", { agents: agents.size, tasks: tasks.size });
+    return this.exportState();
+  }
   #dependencyState(task) {
     const deps = task.dependsOn.map(id => this.#tasks.get(id));
     if (deps.some(d => !d)) return "missing";
