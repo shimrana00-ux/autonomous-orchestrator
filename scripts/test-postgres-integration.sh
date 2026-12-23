@@ -87,7 +87,9 @@ begin
  if not exists(select 1 from public.orchestration_dead_letters where tenant_id='eleanor-ridge' and task_id=claimed.id and failure_class='permanent') then raise exception 'permanent failure was not dead-lettered'; end if;
 end $permanent_failure_test$;
 SQL
-echo "Self-healing integration passed: exponential retry eligibility, attempt exhaustion, tenant-scoped dead-letter retention, and immediate permanent-failure dead-lettering."\n\n"${PSQL[@]}" <<\x27SQL\x27\n
+echo "Self-healing integration passed: exponential retry eligibility, attempt exhaustion, tenant-scoped dead-letter retention, and immediate permanent-failure dead-lettering."
+
+"${PSQL[@]}" <<'SQL'
 -- Replay creates a new queued task and preserves the original dead-letter record.
 do $dead_letter_replay_test$
 declare dead_id bigint; replayed public.orchestration_tasks;
@@ -102,4 +104,3 @@ begin
 end $dead_letter_replay_test$;
 SQL
 echo "Dead-letter replay integration passed: fresh queued task, retained original, and operator-attributed replay event."
-
