@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+OUT_DIR="${1:-supabase/migrations}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+mkdir -p "$OUT_DIR"
+versions=(20261222000100 20261222000200 20261222000300 20261222000400)
+sources=(001_pgvector.sql 002_orchestration_state.sql 003_normalized_queue.sql 004_tenant_security.sql)
+for index in "${!sources[@]}"; do
+  source="$ROOT/migrations/${sources[$index]}"
+  target="$OUT_DIR/${versions[$index]}_${sources[$index]}"
+  test -s "$source"
+  cp "$source" "$target"
+  cmp -s "$source" "$target"
+done
+printf 'Prepared %s ordered Supabase migrations.\\n' "${#sources[@]}"
