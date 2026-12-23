@@ -56,7 +56,7 @@ registry.register("reasoning.synthesize", {
   }
 });
 const orchestrator = new AgentOrchestrator({ registry, maxConcurrency: Number(process.env.AGENT_MAX_CONCURRENCY || 3), maxAttempts: 2, onStateChange: snapshot => persistOrchestration(snapshot) });
-const ready = orchestrationStore ? orchestrationStore.load().then(snapshot => { if (snapshot) orchestrator.restoreState(snapshot); }) : Promise.resolve();
+const ready = orchestrationStore ? orchestrationStore.load().then(async snapshot => { if (snapshot) { orchestrator.restoreState(snapshot); await orchestrationStore.save(orchestrator.exportState()); } }) : Promise.resolve();
 let persistenceChain = Promise.resolve();
 async function persistOrchestration(snapshot = orchestrator.exportState()) {
   if (!orchestrationStore) return;
