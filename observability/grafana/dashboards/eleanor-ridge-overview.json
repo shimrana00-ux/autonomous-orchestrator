@@ -911,7 +911,7 @@
       },
       "targets": [
         {
-          "expr": "{service_name=~\"eleanor-ridge-.*\"}",
+          "expr": "{service_name=~\"eleanor-ridge-.*\",service_instance_id=~\".+\"}",
           "refId": "A"
         }
       ],
