@@ -48,7 +48,7 @@ export class WorkerRuntime {
       heartbeatBusy = true;
       try {
         const renewed = await this.queue.renewTask({
-          taskId: task.id, workerId: this.workerId, leaseToken, leaseSeconds: this.leaseSeconds
+          taskId: task.id, workerId: this.workerId, leaseToken, leaseSeconds: this.leaseSeconds, tenantId:this.tenantId
         });
         if (!renewed) leaseLost = true;
       } catch (error) {
@@ -71,7 +71,7 @@ export class WorkerRuntime {
     } catch (error) {
       if (leaseLost) return { claimed: true, settled: false, taskId: task.id, outcome: "lease-lost" };
       const settled = await this.queue.failTask({
-        taskId: task.id, workerId: this.workerId, leaseToken,
+        taskId: task.id, workerId: this.workerId, leaseToken, tenantId:this.tenantId,
         error: error instanceof Error ? error.message : String(error)
       });
       return { claimed: true, settled: Boolean(settled), taskId: task.id, outcome: settled ? "failed" : "lease-lost" };
