@@ -13,7 +13,7 @@ A modular, testable foundation for persistent multi-agent orchestration and sema
 - Supabase PostgreSQL + pgvector semantic-memory persistence.
 - Supabase normalized agent, task, and event tables with transactional worker leases, idempotent enqueue, and stale-lease recovery.
 - Lease-aware autonomous worker runtime with polling, periodic lease renewal, durable liveness heartbeats, per-skill circuit breakers, task-outcome telemetry, capability registration, graceful shutdown, and failure settlement.
-- Tenant-scoped worker operations endpoints with online/busy/draining/stale classification, heartbeat age, queue throughput, stalled-task detection, and lease-recovery signals.
+- Tenant-scoped worker operations endpoints with online/busy/draining/stale classification, heartbeat age, queue throughput, stalled-task detection, and lease-recovery signals.\n- Authenticated dead-letter inspection, failure filtering, pagination, and audited controlled replay into fresh queued tasks.
 - Same-origin operations dashboard at `/ops`; tenant tokens remain in browser-tab memory and are never stored in local storage.
 - Queue observability including oldest queued task timestamp and queue age in authenticated metrics.
 - OpenAI-compatible embedding and reasoning adapters.
