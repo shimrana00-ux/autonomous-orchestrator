@@ -32,7 +32,8 @@ Apply migrations `001_pgvector.sql`, `002_orchestration_state.sql`, `003_normali
 ## Health and telemetry
 
 - `GET /health` is an unauthenticated liveness-style endpoint and reports configured adapters and skill names.
-- `GET /v1/metrics` requires `metrics:read` and reports tenant-scoped agent/task counts, status totals, active execution, skills, and storage modes.
+- `GET /v1/metrics` requires `metrics:read` and reports tenant-scoped agent/task counts, status totals, queue age, active execution, skills, and storage modes.
+- `GET /v1/ops/workers` requires `workers:read` and reports heartbeat-based worker health and stale-worker counts.
 - `GET /v1/events` requires `audit:read` and returns tenant-filtered queue history.
 - `GET /v1/security/audit` requires `audit:read` and returns tenant-filtered security access/authorization events.
 
@@ -49,7 +50,7 @@ Add these as **environment secrets** under **Settings → Environments → produ
 |---|---|
 | `SUPABASE_DB_URL` | PostgreSQL connection URI for the intended Supabase project; use an SSL-enabled connection string and a supported direct/session-pooler endpoint. |
 | `PRODUCTION_API_URL` | HTTPS base URL of the running API. |
-| `PRODUCTION_TENANT_API_TOKEN` | At least 24 characters; its tenant credential must have both `metrics:read` and `audit:read` scopes. |
+| `PRODUCTION_TENANT_API_TOKEN` | At least 24 characters; its tenant credential must have `metrics:read`, `audit:read`, and `workers:read` scopes. |
 | `RENDER_API_DEPLOY_HOOK_URL` | Secret deploy-hook URL for the Render API service. |
 | `RENDER_WORKER_DEPLOY_HOOK_URL` | Secret deploy-hook URL for the Render worker service. |
 
@@ -104,7 +105,7 @@ Both services use the checked-in Dockerfile and are configured with `autoDeployT
 3. Configure the worker service with `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optional `OPENAI_API_KEY`. The Blueprint supplies `TENANT_ID=eleanor-ridge` and a stable worker ID.
 4. Create a tenant credential in `TENANT_API_KEYS` as a JSON array, for example:
    `[{"tenantId":"eleanor-ridge","token":"REPLACE_WITH_A_RANDOM_SECRET_OF_AT_LEAST_24_CHARACTERS","scopes":["*"]}]`
-   Generate a unique high-entropy token; do not use the example string. The token used by the production smoke workflow must match a configured credential with `metrics:read` and `audit:read` (or `*`) scopes.
+   Generate a unique high-entropy token; do not use the example string. The token used by the production release workflow must match a configured credential with `metrics:read`, `audit:read`, and `workers:read` scopes (or `*`). The release waits for at least one online/busy worker heartbeat and then verifies worker telemetry in the production smoke suite.
 5. After each service is created, copy its secret **Deploy Hook** URL from that service's Settings → Deploy Hook page. Treat each URL as a password.
 6. In GitHub, open **Settings → Environments → production**. Add the existing `SUPABASE_DB_URL`, `PRODUCTION_API_URL`, and `PRODUCTION_TENANT_API_TOKEN` secrets, plus `RENDER_API_DEPLOY_HOOK_URL` and `RENDER_WORKER_DEPLOY_HOOK_URL`. Protect this environment with required reviewers before running releases.
 
