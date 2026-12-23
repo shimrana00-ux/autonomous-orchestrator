@@ -3,7 +3,7 @@ import { CircuitBreaker, CircuitOpenError } from "./circuit-breaker.mjs";
 import { createStructuredLogger } from "./observability.mjs";
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export class WorkerRuntime {
- constructor({queue,registry,workerId=`worker-${randomUUID()}`,tenantId=process.env.TENANT_ID||"eleanor-ridge",leaseSeconds=60,pollIntervalMs=1500,heartbeatIntervalMs=15000,circuitFailureThreshold=5,circuitResetTimeoutMs=30000,logger=createStructuredLogger({service:"eleanor-ridge-worker"}),clock=()=>Date.now(),telemetry=null,tracer=null}={}){
+ constructor({queue,registry,workerId=`worker-${randomUUID()}`,tenantId=process.env.TENANT_ID||"eleanor-ridge",leaseSeconds=60,pollIntervalMs=1500,heartbeatIntervalMs=15000,circuitFailureThreshold=5,circuitResetTimeoutMs=30000,logger=createStructuredLogger({service:"eleanor-ridge-worker"}),clock=()=>Date.now(),telemetry=null,tracer=null,logger=createStructuredLogger({service:"eleanor-ridge-worker"})}={}){
   if(!queue||!registry)throw new Error("queue and registry are required.");
   this.queue=queue;this.registry=registry;this.workerId=workerId;this.tenantId=tenantId;this.leaseSeconds=Math.max(15,Math.min(900,leaseSeconds));this.pollIntervalMs=Math.max(100,pollIntervalMs);this.heartbeatIntervalMs=Math.max(5000,heartbeatIntervalMs);
   this.circuitFailureThreshold=circuitFailureThreshold;this.circuitResetTimeoutMs=circuitResetTimeoutMs;this.circuits=new Map();this.logger=logger;this.clock=clock;this.telemetry=telemetry;this.tracer=tracer;this.stopping=false;this.running=false;this.currentTask=null;this.startedAt=new Date(this.clock()).toISOString();this.lastTaskId=null;this.lastTaskOutcome=null;this.heartbeatTimer=null;this.heartbeatBusy=false;
