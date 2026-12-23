@@ -1,12 +1,13 @@
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { AgentOrchestrator, InMemoryMemoryStore, SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
-import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter } from "./adapters.mjs";
+import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter } from "./adapters.mjs";
 
 const port = Number(process.env.PORT || 8787);
 const apiKey = process.env.SUPER_INTELLIGENCE_API_KEY;
 const useSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 const store = useSupabase ? new SupabaseMemoryAdapter() : new InMemoryMemoryStore();
+const orchestrationStore = useSupabase ? new SupabaseOrchestrationAdapter() : null;
 const embeddings = process.env.OPENAI_API_KEY ? new OpenAICompatibleEmbeddings() : null;
 const chat = process.env.OPENAI_API_KEY ? new OpenAICompatibleChat() : null;
 
@@ -108,7 +109,7 @@ function validateTaskInput(input) {
 }
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-  if (req.method === "GET" && url.pathname === "/health") {
+  try { await ready; } catch (error) { return send(res, 503, { error: "Persistent orchestration state could not be loaded.", detail: error.message }); }\n  if (req.method === "GET" && url.pathname === "/health") {
     return send(res, 200, {
       ok: true, service: "Eleanor Ridge Super Intelligence",
       storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
@@ -153,7 +154,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/v1/tasks") {
       const input = await body(req);
       validateTaskInput(input);
-      return send(res, 202, { task: orchestrator.enqueue(input) });
+      const task = orchestrator.enqueue(input);\n      await persistOrchestration();\n      return send(res, 202, { task });
     }
     if (req.method === "GET" && url.pathname === "/v1/tasks") return send(res, 200, { tasks: orchestrator.tasks() });
     if (req.method === "POST" && url.pathname === "/v1/tasks/run") {
