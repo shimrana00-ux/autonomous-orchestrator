@@ -31,7 +31,7 @@ SIGTERM/SIGINT stops new claims and lets the current handler finish. Handlers ar
 
 The migration declares `vector(1536)`. Configure the embedding provider to emit exactly 1,536 dimensions. A model or provider that returns a different dimension is incompatible until the migration and index are updated together.
 
-Apply migrations `001_pgvector.sql` through `008_distributed_circuit_breakers.sql` in order through a controlled database migration process. Restrict the service-role credential to the server runtime and rotate it if exposed. Back up the database and test restoration before relying on it for valuable content history.
+Apply migrations `001_pgvector.sql` through `010_trace_parent_span.sql` in order through a controlled database migration process. Restrict the service-role credential to the server runtime and rotate it if exposed. Back up the database and test restoration before relying on it for valuable content history.
 
 ## Health and telemetry
 
@@ -54,7 +54,16 @@ Every HTTP request receives an `x-request-id`, an `x-trace-id`, and a W3C `trace
 
 Optional generic HTTPS webhook alerts are configured with runtime-only `ALERT_WEBHOOK_URL` and optional `ALERT_WEBHOOK_TOKEN`. Availability and latency alerts are evaluated after requests, require at least 20 samples in the rolling window, and are rate-limited to one notification per alert type per five minutes per process. The webhook receives only the service name, alert type, timestamp, and aggregate SLO measurements—never request payloads, credentials, or tenant identifiers. Delivery is best-effort and does not block API responses. Leave the URL unset to disable outbound alerts. Keep webhook secrets in the hosting provider's secret manager.
 
-The Operations Center displays SLO availability, p95/p99 latency, remaining error budget, and the slowest observed endpoints. These process-local measurements are diagnostic signals; production SLO enforcement should aggregate all replicas in an external telemetry backend and define alert routing/on-call ownership there.
+The Operations Center displays SLO availability, p95/p99 latency, remaining error budget, and the slowest observed endpoints.
+
+### Centralized structured logs with Loki
+
+The API and worker emit newline-delimited JSON to stdout and optionally export the same redacted records through OTLP/HTTP Logs. Configure `OTEL_EXPORTER_OTLP_ENDPOINT` to the Collector base URL (for example, `https://collector.example.com`) or set the signal-specific `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`; the exporter appends `/v1/logs`. `OTEL_EXPORTER_OTLP_HEADERS` is an optional comma-separated set of collector authentication headers and must be stored as a hosting secret. `OTEL_LOG_EXPORT_INTERVAL_MS` defaults to 5,000 ms. Logs are batched, bounded in memory, retried best-effort, and flushed during graceful shutdown. A collector outage never blocks task execution or API responses; stdout remains available to the hosting provider.
+
+The OpenTelemetry Collector sends OTLP logs to Loki. Grafana provisions the Loki data source and the Eleanor Ridge overview includes a centralized API/worker log panel. Loki stores chunks on the persistent `loki-data` volume and enforces seven-day retention. Resource labels are limited to service identity and environment; request IDs, task IDs, worker IDs, trace IDs, and other high-cardinality values remain structured metadata rather than index labels. Log records carry W3C trace and span IDs when available, allowing investigation to correlate a log record with Tempo traces. Search by service in LogQL, then filter structured metadata by trace ID when following a specific request.
+
+The local Compose stack exposes Loki only on `127.0.0.1:3100`. Its local single-tenant configuration is intended for a private network; do not expose the Loki or OTLP endpoints publicly without authentication, TLS, network controls, and an appropriately secured multi-tenant deployment. Keep the hosting collector endpoint and headers in Render secret settings. The GitHub integration test starts Loki and Grafana, sends a synthetic OTLP log through the Collector, and verifies that it can be queried from Loki.
+ These process-local measurements are diagnostic signals; production SLO enforcement should aggregate all replicas in an external telemetry backend and define alert routing/on-call ownership there.
 
 ## GitHub production release pipeline
 
@@ -76,7 +85,7 @@ Release sequence:
 
 1. Confirm a successful **Super Intelligence CI** run exists for the exact commit being released.
 2. Validate that all production secrets exist without printing their values.
-3. Generate nine timestamped Supabase CLI migrations directly from the reviewed SQL in `migrations/`.
+3. Generate ten timestamped Supabase CLI migrations directly from the reviewed SQL in `migrations/`.
 4. Inspect remote migration history, apply pending migrations with Supabase CLI, and inspect the history again.
 5. Build a non-root Node.js 22 container and publish immutable commit-SHA and `latest` tags to `ghcr.io/<owner>/<repository>`, including build provenance and an SBOM.
 6. Run read-only HTTPS smoke checks against `/health`, authenticated `/v1/metrics`, and authenticated `/v1/security/audit`. The checks fail unless the API reports persistent Supabase pgvector and normalized queue storage.
