@@ -134,8 +134,11 @@ const server = createServer(async (req, res) => {
   const credential = security.authenticate(req);
   if (!credential) {
     const failedAuthRate=security.allowRateLimit("unauth:"+sourceIp);
+    if (!failedAuthRate.allowed) {
+      security.record({tenantId:null,action:"auth.rate_limit",method:req.method,path:url.pathname});
+      return send(res,429,{error:"Authentication rate limit exceeded."});
+    }
     recordAudit({tenantId:null,action:"auth.denied",method:req.method,path:url.pathname});
-    if (!failedAuthRate.allowed) return send(res,429,{error:"Authentication rate limit exceeded."});
     return send(res,401,{error:"Unauthorized. Provide a valid bearer token."});
   }
   const scope = requiredScope(req.method,url.pathname);
