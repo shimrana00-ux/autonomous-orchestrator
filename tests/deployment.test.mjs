@@ -45,3 +45,11 @@ test("production smoke rejects non-HTTPS public endpoints and non-persistent hea
  await assert.rejects(()=>verifyProduction({baseUrl:"http://api.example.com",token:"production-smoke-token-at-least-24-chars",fetchImpl:async()=>{throw new Error("must not call");}}),/HTTPS/);
  await assert.rejects(()=>verifyProduction({baseUrl:"https://api.example.com",token:"production-smoke-token-at-least-24-chars",fetchImpl:async()=>Response.json({ok:true,storage:"ephemeral-memory",orchestrationStorage:"ephemeral-memory"})}),/persistent Supabase/);
 });
+
+test("Supabase migration bundler refuses unexpected SQL files",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"er-migrations-"));
+ try{
+  await import("node:fs/promises").then(fs=>fs.writeFile(join(dir,"manual.sql"),"select 1;"));
+  assert.throws(()=>execFileSync("bash",["scripts/prepare-supabase-migrations.sh",dir],{stdio:"pipe"}));
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
