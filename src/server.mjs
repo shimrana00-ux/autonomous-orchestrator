@@ -61,10 +61,11 @@ let persistenceChain = Promise.resolve();
 async function persistOrchestration() {
   if (!orchestrationStore) return;
   const snapshot = orchestrator.exportState();
-  persistenceChain = persistenceChain.then(() => orchestrationStore.save(snapshot)).catch(error => {
+  const save = persistenceChain.catch(() => {}).then(() => orchestrationStore.save(snapshot));
+  persistenceChain = save;
+  try { return await save; } catch (error) {
     throw new HttpError(503, `Orchestration state persistence failed: ${error.message}`);
-  });
-  return persistenceChain;
+  }
 }
 let activeRun = null;
 
