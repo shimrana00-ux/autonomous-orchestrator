@@ -206,3 +206,33 @@ Worker telemetry includes task claims and completed/failed/deferred/unsupported/
 ## Worker-fleet Grafana dashboard
 
 The provisioned `Eleanor Ridge — Enterprise Observability` dashboard includes worker-fleet panels alongside API/SLO views. Use the **Worker replica** variable to isolate a process instance and the **Worker skill** variable to drill into bounded skill-level task counts. Panels cover in-flight slots, reporting replicas, failed tasks, lease-renewal failures, task throughput by replica/outcome, queue-wait p95, execution p95, heartbeat failures, skill throughput, and provider circuit denials. The worker counters are cumulative within each process lifetime; use `rate()`/`increase()` for throughput and event-rate views. Queue-wait samples are recorded only when the claimed task includes a valid creation timestamp. Skill labels are bounded to 100 distinct validated names per worker process; worker IDs, task IDs, tenant IDs, and trace IDs are never metric labels. Dashboard variables are sourced from Prometheus series and update as worker instances and skills report telemetry.
+
+
+## Worker alerting, backlog thresholds, and secure escalation
+
+Worker processes now publish queue-health and heartbeat metrics through the existing OTLP pipeline. Every 30 seconds each worker takes a tenant-scoped sample of the most recent 1,000 tasks, counts queued tasks in that sample, and records the oldest sampled queue age. Queue-depth and oldest-age gauges are duplicated across worker replicas by design; Prometheus alert expressions use `max()` so the same tenant queue is not multiplied by replica count. This is a bounded sample, not an exact unbounded queue count.
+
+The worker alert rules cover:
+- Any worker task failures over a five-minute window.
+- Successful worker heartbeat timestamp older than 60 seconds, treated as critical.
+- Repeated heartbeat persistence failures.
+- At least 100 queued tasks in the bounded sample for five minutes.
+- Oldest sampled queued task waiting more than five minutes.
+- Worker lease-renewal failures.
+
+### Enable authenticated external notifications
+
+The default Compose stack remains dashboard-only and does not send external notifications. To opt into webhook escalation, create a local file containing only the complete HTTPS webhook URL. Keep the file outside Git, restrict its permissions, and never put the URL in a committed YAML file:
+
+```bash
+umask 077
+printf '%s' 'https://your-approved-alert-endpoint.example/webhook' > /secure/path/alertmanager-webhook-url
+export ALERTMANAGER_WEBHOOK_URL_FILE=/secure/path/alertmanager-webhook-url
+docker compose -f docker-compose.observability.yml -f docker-compose.alerting.yml up -d
+```
+
+The alerting overlay mounts that file read-only at `/run/secrets/alertmanager_webhook_url`; Alertmanager reads the URL from the secret file and disables HTTP redirects. Only critical alerts are sent to the secure webhook. Warning alerts remain visible in Grafana/Alertmanager without paging. Critical notifications are grouped, send resolved notifications, and repeat every 15 minutes while firing; warning alerts remain dashboard-only with a four-hour repeat interval. The receiving endpoint must accept Alertmanager's standard webhook JSON envelope and should deduplicate repeated deliveries.
+
+Use the default `docker-compose.observability.yml` command when no external receiver is approved. Do not expose the webhook URL in shell history, CI output, screenshots, or logs. Rotate the endpoint secret if it is disclosed. GitHub Actions validates the routing configuration and the Alertmanager config parser; it does not send a live notification or provision a production paging destination.
+
+Queue thresholds are initial operational defaults, not universal SLOs. Tune the 100-task / five-minute queue thresholds against expected workload and worker concurrency before production paging. The queue sample is capped at 1,000 recent task records; very large backlogs can exceed that cap, so add a dedicated aggregate database counter if exact total backlog accounting becomes a production requirement.
