@@ -112,6 +112,10 @@ export class SupabaseQueueAdapter {
     return response.status===204?null:response.json();
   }
   async #rpc(name,args){return this.#request(`rpc/${name}`,{method:"POST",body:JSON.stringify(args)});}
+  async deferTaskForCircuit({taskId,workerId,leaseToken,retryAfterSeconds=30,tenantId=this.tenantId}){
+    const rows=await this.#rpc("defer_orchestration_task_for_circuit",{p_tenant_id:tenantId,p_task_id:taskId,p_worker_id:workerId,p_lease_token:leaseToken,p_retry_after_seconds:Math.max(1,Math.min(3600,Number(retryAfterSeconds)||30))});
+    return rows?.[0]??null;
+  }
   async acquireCircuitPermit({skill,workerId,failureThreshold=5,resetTimeoutMs=30000,probeLeaseSeconds=120,tenantId=this.tenantId}){
     const rows=await this.#rpc("acquire_orchestration_circuit_permit",{p_tenant_id:tenantId,p_skill:skill,p_worker_id:workerId,p_failure_threshold:failureThreshold,p_reset_timeout_ms:resetTimeoutMs,p_probe_lease_seconds:probeLeaseSeconds});
     return rows?.[0]??{allowed:false,state:"unknown",failures:0,retry_at:null,probe_token:null};
