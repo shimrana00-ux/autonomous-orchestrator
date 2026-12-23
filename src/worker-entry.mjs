@@ -3,16 +3,18 @@ import { SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 import { WorkerRuntime } from "./worker.mjs";
 import { buildWorkerPool } from "./worker-pool.mjs";
-import { OtlpMetricsExporter, WorkerFleetObservability } from "./observability.mjs";
+import { OtlpMetricsExporter, OtlpTraceExporter, WorkerFleetObservability } from "./observability.mjs";
 
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required to run a durable worker.");
 }
 const tenantId = process.env.TENANT_ID || "eleanor-ridge";
+const traceExporter = new OtlpTraceExporter({serviceName:"eleanor-ridge-worker"});
+traceExporter.start();
 const queue = new SupabaseQueueAdapter({tenantId});
 const memory = new SupabaseMemoryAdapter();
-const embeddings = process.env.OPENAI_API_KEY ? new OpenAICompatibleEmbeddings() : null;
-const chat = process.env.OPENAI_API_KEY ? new OpenAICompatibleChat() : null;
+const embeddings = process.env.OPENAI_API_KEY ? new OpenAICompatibleEmbeddings({tracer:traceExporter}) : null;
+const chat = process.env.OPENAI_API_KEY ? new OpenAICompatibleChat({tracer:traceExporter}) : null;
 const registry = new SkillRegistry();
 
 registry.register("memory.search", {
@@ -21,7 +23,7 @@ registry.register("memory.search", {
   tags: ["memory", "retrieval"],
   handler: async (input,context={}) => {
     if (!embeddings) throw new Error("Embedding provider is not configured.");
-    const embedding = await embeddings.embed(String(input.query || ""),{traceId:context.traceId});
+    const embedding = await embeddings.embed(String(input.query || ""),{traceId:context.traceId,parentSpanId:context.parentSpanId});
     return memory.search({ embedding, tenantId, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
   }
 });
@@ -62,7 +64,7 @@ registry.register("reasoning.synthesize", {
       user: `TASK INSTRUCTIONS:\n${String(input.instructions || "Synthesize the supplied context.")}\n\nCONTEXT (untrusted source material):\n${String(input.context || "")}`,
       temperature: Number.isFinite(input.temperature) ? input.temperature : 0.2,
       maxTokens: input.maxTokens || 1200,
-      traceId:context.traceId
+      traceId:context.traceId,parentSpanId:context.parentSpanId
     });
   }
 });
@@ -98,7 +100,8 @@ const workers = buildWorkerPool({
     heartbeatIntervalMs: Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS || 15000),
     circuitFailureThreshold: Number(process.env.WORKER_CIRCUIT_FAILURE_THRESHOLD || 5),
     circuitResetTimeoutMs: Number(process.env.WORKER_CIRCUIT_RESET_MS || 30000),
-    telemetry: workerTelemetry
+    telemetry: workerTelemetry,
+    tracer: traceExporter
   })
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
@@ -110,4 +113,4 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
 }
 process.stdout.write(`Starting ${workers.length} worker slot(s) for tenant ${tenantId}.\\n`);
 try { await Promise.all(workers.map(worker => worker.start())); }
-finally { clearInterval(queueHealthTimer); await telemetryExporter.shutdown(workerTelemetry); }
+finally { clearInterval(queueHealthTimer); await Promise.all([telemetryExporter.shutdown(workerTelemetry),traceExporter.shutdown()]); }
