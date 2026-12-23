@@ -154,7 +154,7 @@ const server = createServer(async (req, res) => {
       if (!record.embedding && embeddings) record.embedding = await embeddings.embed([record.title, record.summary, record.tags.join(" ")].join("\n"));
       if (!record.embedding) return send(res, 503, { error: "No embedding supplied and no embedding provider configured." });
       if (record.status === "published" && !record.publishedAt) return send(res, 400, { error: "Published memories require publishedAt confirmation." });
-      return send(res, 201, { memory: await store.upsert(record) });
+      return send(res, 201, { memory: await store.upsert({...record,tenantId:req.tenantId}) });
     }
     if (req.method === "POST" && url.pathname === "/v1/memories/search") {
       const input = await body(req);
@@ -162,7 +162,7 @@ const server = createServer(async (req, res) => {
       requiredText(input.brand, "brand", 120);
       if (!embeddings) return send(res, 503, { error: "Configure OPENAI_API_KEY to generate query embeddings." });
       const vector = await embeddings.embed(query);
-      const matches = await store.search({ embedding: vector, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
+      const matches = await store.search({ embedding: vector, tenantId:req.tenantId, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
       return send(res, 200, { matches: matches.map(m => ({ ...m, decision: similarityDecision(Number(m.similarity)) })) });
     }
     if (req.method === "GET" && url.pathname === "/v1/security/audit") return send(res,200,{events:security.auditEvents({limit:url.searchParams.get("limit")})});
@@ -175,32 +175,32 @@ const server = createServer(async (req, res) => {
       if (skills.length > 50 || skills.some(name => typeof name !== "string" || !name.trim())) return send(res, 400, { error: "skills must contain at most 50 non-empty names." });
       const unknown = skills.filter(name => !registry.get(name));
       if (unknown.length) return send(res, 400, { error: "Unknown skills.", unknown });
-      if (queueStore) return send(res, 201, { agent: await queueStore.registerAgent({ id, role, skills }) });
+      if (queueStore) return send(res, 201, { agent: await queueStore.registerAgent({ id, role, skills, tenantId:req.tenantId }) });
       orchestrator.registerAgent({ id, role, skills });
       await persistOrchestration();
       return send(res, 201, { agents: orchestrator.agents() });
     }
-    if (req.method === "GET" && url.pathname === "/v1/agents") return send(res, 200, { agents: queueStore ? await queueStore.listAgents() : orchestrator.agents() });
+    if (req.method === "GET" && url.pathname === "/v1/agents") return send(res, 200, { agents: queueStore ? await queueStore.listAgents({tenantId:req.tenantId}) : orchestrator.agents() });
     if (req.method === "POST" && url.pathname === "/v1/tasks") {
       const input = await body(req);
       validateTaskInput(input);
       if (queueStore) {
         const id = input.id || randomUUID();
         const idempotencyKey = input.idempotencyKey === undefined ? null : requiredText(input.idempotencyKey, "idempotencyKey", 200);
-        const task = await queueStore.enqueueTask({ ...input, id, idempotencyKey, maxAttempts:2 });
+        const task = await queueStore.enqueueTask({ ...input, id, idempotencyKey, maxAttempts:2, tenantId:req.tenantId });
         return send(res, 202, { task });
       }
       const task = orchestrator.enqueue(input);
       await persistOrchestration();
       return send(res, 202, { task });
     }
-    if (req.method === "GET" && url.pathname === "/v1/tasks") return send(res, 200, { tasks: queueStore ? await queueStore.listTasks() : orchestrator.tasks() });
+    if (req.method === "GET" && url.pathname === "/v1/tasks") return send(res, 200, { tasks: queueStore ? await queueStore.listTasks({tenantId:req.tenantId}) : orchestrator.tasks() });
     if (req.method === "POST" && url.pathname === "/v1/queue/claim") {
       if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });
       const input = await body(req);
       const workerId = requiredText(input.workerId, "workerId", 120);
       const leaseSeconds = Number.isInteger(input.leaseSeconds) ? Math.max(15,Math.min(900,input.leaseSeconds)) : 60;
-      return send(res, 200, { task:await queueStore.claimTask({ workerId, leaseSeconds }) });
+      return send(res, 200, { task:await queueStore.claimTask({ workerId, leaseSeconds, tenantId:req.tenantId }) });
     }
     const renewAction = url.pathname.match(/^\/v1\/queue\/([^/]+)\/renew$/);
     if (req.method === "POST" && renewAction) {
@@ -209,7 +209,7 @@ const server = createServer(async (req, res) => {
       const workerId = requiredText(input.workerId, "workerId", 120);
       const leaseToken = requiredText(input.leaseToken, "leaseToken", 80);
       const leaseSeconds = Number.isInteger(input.leaseSeconds) ? Math.max(15,Math.min(900,input.leaseSeconds)) : 60;
-      const task = await queueStore.renewTask({ taskId:decodeURIComponent(renewAction[1]), workerId, leaseToken, leaseSeconds });
+      const task = await queueStore.renewTask({ taskId:decodeURIComponent(renewAction[1]), workerId, leaseToken, leaseSeconds, tenantId:req.tenantId });
       if (!task) return send(res, 409, { error:"Task lease is missing, expired, or owned by another worker." });
       return send(res, 200, { task });
     }
@@ -221,8 +221,8 @@ const server = createServer(async (req, res) => {
       const leaseToken = requiredText(input.leaseToken, "leaseToken", 80);
       const taskId = decodeURIComponent(taskAction[1]);
       const task = taskAction[2] === "complete"
-        ? await queueStore.completeTask({ taskId, workerId, leaseToken, result:input.result })
-        : await queueStore.failTask({ taskId, workerId, leaseToken, error:requiredText(input.error, "error", 2000) });
+        ? await queueStore.completeTask({ taskId, workerId, leaseToken, result:input.result, tenantId:req.tenantId })
+        : await queueStore.failTask({ taskId, workerId, leaseToken, error:requiredText(input.error, "error", 2000), tenantId:req.tenantId });
       if (!task) return send(res, 409, { error:"Task lease is missing, expired, or owned by another worker." });
       return send(res, 200, { task });
     }
@@ -233,9 +233,9 @@ const server = createServer(async (req, res) => {
       try { const result = await activeRun; await persistOrchestration(); return send(res, 200, result); }
       finally { activeRun = null; }
     }
-    if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: queueStore ? await queueStore.listEvents({limit:200}) : orchestrator.events(200) });
+    if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: queueStore ? await queueStore.listEvents({limit:200,tenantId:req.tenantId}) : orchestrator.events(200) });
     if (req.method === "GET" && url.pathname === "/v1/metrics") {
-      const tasks = queueStore ? await queueStore.listTasks({limit:1000}) : orchestrator.tasks();
+      const tasks = queueStore ? await queueStore.listTasks({limit:1000,tenantId:req.tenantId}) : orchestrator.tasks();
       const taskCounts = Object.fromEntries(["queued", "running", "completed", "failed", "blocked"].map(status => [status, tasks.filter(task => task.status === status).length]));
       const agents = queueStore ? await queueStore.listAgents() : orchestrator.agents();
       const activeAgents = queueStore ? new Set(tasks.filter(task => task.status === "running" && task.lease_owner).map(task => task.lease_owner)).size : agents.filter(agent => agent.active).length;
