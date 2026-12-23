@@ -179,5 +179,5 @@ jobs:
             echo "- Supabase migrations: applied and listed after deployment"
             echo "- Production API smoke checks: passed"
             echo
-            echo "The container is published to GHCR. A hosting provider must be configured to run this image; publishing alone does not replace a running service."
+            echo "Render accepted exact-commit API and worker deployment requests; API health and authenticated smoke checks passed. Confirm worker registration in Render logs before enabling production task traffic."
           } >> "$GITHUB_STEP_SUMMARY"
