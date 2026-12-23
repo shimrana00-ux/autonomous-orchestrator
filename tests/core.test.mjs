@@ -102,3 +102,15 @@ test("orchestration state rejects unregistered capabilities", () => {
   const engine = new AgentOrchestrator({ registry });
   assert.throws(() => engine.restoreState({ version:1, agents:[{id:"x",role:"x",skills:["unknown"]}], tasks:[], events:[] }), /Invalid agent/);
 });
+
+test("orchestrator persists state transitions while tasks execute", async () => {
+  const registry = new SkillRegistry();
+  const observed = [];
+  registry.register("work", { handler: async () => "done" });
+  const engine = new AgentOrchestrator({ registry, onStateChange: async state => { observed.push(state.tasks[0]?.status); } });
+  engine.registerAgent({ id:"worker", role:"Worker", skills:["work"] });
+  engine.enqueue({ id:"durable", skill:"work" });
+  await engine.run();
+  assert.ok(observed.includes("running"));
+  assert.ok(observed.includes("completed"));
+});
