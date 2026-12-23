@@ -29,7 +29,10 @@ worker_vars = worker.fetch("envVars").to_h { |entry| [entry.fetch("key"), entry]
 abort "Worker tenant must be Eleanor Ridge" unless worker_vars.dig("TENANT_ID", "value") == "eleanor-ridge"
 abort "Worker heartbeat interval must be configured" unless worker_vars.dig("WORKER_HEARTBEAT_INTERVAL_MS", "value") == "15000"
 abort "Worker concurrency must default conservatively to one slot" unless worker_vars.dig("WORKER_CONCURRENCY", "value") == "1"
+abort "Worker must expose OTLP endpoint as a secret setting" unless worker_vars.dig("OTEL_EXPORTER_OTLP_ENDPOINT", "sync") == false
+abort "Worker must expose OTLP collector headers as a secret setting" unless worker_vars.dig("OTEL_EXPORTER_OTLP_HEADERS", "sync") == false
+abort "Worker metrics export interval must be configured" unless worker_vars.dig("OTEL_METRIC_EXPORT_INTERVAL_MS", "value") == "15000"
 api_vars = api.fetch("envVars").to_h { |entry| [entry.fetch("key"), entry] }
 abort "API stale-worker threshold must be configured" unless api_vars.dig("WORKER_STALE_SECONDS", "value") == "60"
-puts "Render Blueprint passed: API, worker, secret references, health check, worker heartbeat cadence, stale threshold, deployment ordering, and Ohio region."
+puts "Render Blueprint passed: API, worker, secret references, health check, worker heartbeat cadence, OTLP worker telemetry, stale threshold, deployment ordering, and Ohio region."
 RUBY
