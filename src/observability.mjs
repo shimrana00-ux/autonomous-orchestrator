@@ -1,0 +1,101 @@
+import { randomUUID } from "node:crypto";
+
+const LATENCY_BUCKETS=[50,100,250,500,1000,2500,5000,10000];
+const MAX_SAMPLES=10000;
+const SLO_WINDOW_MS=15*60*1000;
+
+export function traceContext(headers={}) {
+  const raw=String(headers.traceparent||"");
+  const match=/^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i.exec(raw);
+  const traceId=match&&match[1]!== "00000000000000000000000000000000"?match[1].toLowerCase():randomUUID().replaceAll("-","");
+  const parentSpanId=match&&match[2]!== "0000000000000000"?match[2].toLowerCase():null;
+  const requestId=typeof headers["x-request-id"]==="string"&&/^[a-zA-Z0-9._:-]{1,128}$/.test(headers["x-request-id"])?headers["x-request-id"]:randomUUID();
+  return {traceId,spanId:randomUUID().replaceAll("-","").slice(0,16),parentSpanId,requestId};
+}
+
+export function normalizeRoute(pathname) {
+  return String(pathname||"/").split("?")[0].split("/").map(part=>{
+    if(!part)return part;
+    if(/^\d+$/.test(part)||/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(part))return ":id";
+    if(part.length>64)return ":segment";
+    return part;
+  }).join("/")||"/";
+}
+
+export function createStructuredLogger({service="eleanor-ridge-super-intelligence",write=line=>process.stdout.write(line+"\n")}={}) {
+  const emit=(level,message,attributes={})=>{
+    const safeAttributes=attributes&&typeof attributes==="object"?attributes:{};
+    write(JSON.stringify({timestamp:new Date().toISOString(),level,service,message:String(message).slice(0,240),...safeAttributes}));
+  };
+  return Object.freeze({
+    debug:(message,attributes)=>emit("debug",message,attributes),
+    info:(message,attributes)=>emit("info",message,attributes),
+    warn:(message,attributes)=>emit("warn",message,attributes),
+    error:(message,attributes)=>emit("error",message,attributes)
+  });
+}
+
+export class Observability {
+  #samples=[];
+  #routes=new Map();
+  #totals={requests:0,errors:0,serverErrors:0,aborted:0};
+  constructor({now=()=>Date.now(),sloTarget=0.999,latencyTargetMs=1000,windowMs=SLO_WINDOW_MS}={}) {
+    this.now=now;this.sloTarget=sloTarget;this.latencyTargetMs=latencyTargetMs;this.windowMs=windowMs;
+  }
+  recordRequest({method="GET",route="/",status=500,durationMs=0,aborted=false,traceId=null}={}) {
+    const now=this.now(),safeMethod=/^[A-Z]{1,12}$/.test(method)?method:"OTHER",safeRoute=normalizeRoute(route);
+    const latency=Math.max(0,Number.isFinite(durationMs)?durationMs:0),code=Math.max(100,Math.min(599,Number(status)||500));
+    const sample={at:now,method:safeMethod,route:safeRoute,status:code,durationMs:latency,aborted:Boolean(aborted)};
+    this.#samples.push(sample);
+    if(this.#samples.length>MAX_SAMPLES)this.#samples.splice(0,this.#samples.length-MAX_SAMPLES);
+    this.#totals.requests++;if(code>=400)this.#totals.errors++;if(code>=500)this.#totals.serverErrors++;if(aborted)this.#totals.aborted++;
+    const key=safeMethod+" "+safeRoute;
+    let routeStats=this.#routes.get(key);
+    if(!routeStats&&this.#routes.size<200){routeStats={requests:0,errors:0,serverErrors:0,totalDurationMs:0,buckets:Object.fromEntries(LATENCY_BUCKETS.map(bucket=>[bucket,0]))};this.#routes.set(key,routeStats);}
+    if(routeStats){routeStats.requests++;if(code>=400)routeStats.errors++;if(code>=500)routeStats.serverErrors++;routeStats.totalDurationMs+=latency;for(const bucket of LATENCY_BUCKETS)if(latency<=bucket)routeStats.buckets[bucket]++;}
+    return {sample,traceId};
+  }
+  #windowSamples(){const cutoff=this.now()-this.windowMs;return this.#samples.filter(sample=>sample.at>=cutoff);}
+  #percentile(samples,p){if(!samples.length)return 0;const sorted=samples.map(s=>s.durationMs).sort((a,b)=>a-b);return Number(sorted[Math.min(sorted.length-1,Math.ceil(p*sorted.length)-1)].toFixed(2));}
+  snapshot(){
+    const samples=this.#windowSamples(),good=samples.filter(s=>s.status<500&&!s.aborted).length,total=samples.length;
+    const availability=total?good/total:1;
+    const p95=this.#percentile(samples,.95),p99=this.#percentile(samples,.99);
+    const latencyGood=samples.filter(s=>s.durationMs<=this.latencyTargetMs).length;
+    return {windowSeconds:Math.floor(this.windowMs/1000),sampledRequests:total,availabilityRatio:Number(availability.toFixed(6)),availabilityTarget:this.sloTarget,availabilityMet:availability>=this.sloTarget,latencyTargetMs:this.latencyTargetMs,latencyGoodRatio:total?Number((latencyGood/total).toFixed(6)):1,latencyMet:p95<=this.latencyTargetMs,p50Ms:this.#percentile(samples,.50),p95Ms:p95,p99Ms:p99,errorBudgetRemainingRatio:Math.max(0,Number(((availability-this.sloTarget)/(1-this.sloTarget)).toFixed(6))),totals:{...this.#totals},windowStartedAt:samples.length?new Date(samples[0].at).toISOString():null};
+  }
+  metrics(){
+    return [...this.#routes.entries()].map(([route,stats])=>({route,...stats,averageDurationMs:stats.requests?Number((stats.totalDurationMs/stats.requests).toFixed(2)):0}));
+  }
+  prometheus(){
+    const lines=["# HELP eleanor_http_requests_total Total HTTP requests observed by this process.","# TYPE eleanor_http_requests_total counter",`eleanor_http_requests_total ${this.#totals.requests}`,"# HELP eleanor_http_errors_total HTTP responses with status 4xx or 5xx.","# TYPE eleanor_http_errors_total counter",`eleanor_http_errors_total ${this.#totals.errors}`,"# HELP eleanor_http_server_errors_total HTTP responses with status 5xx.","# TYPE eleanor_http_server_errors_total counter",`eleanor_http_server_errors_total ${this.#totals.serverErrors}`,"# HELP eleanor_http_request_duration_ms HTTP request duration histogram in milliseconds.","# TYPE eleanor_http_request_duration_ms histogram"];
+    for(const [route,stats] of this.#routes){const [method,path]=route.split(" ",2),labels=`method="${method}",route="${path}"`;for(const bucket of LATENCY_BUCKETS)lines.push(`eleanor_http_request_duration_ms_bucket{${labels},le="${bucket}"} ${stats.buckets[bucket]}`);lines.push(`eleanor_http_request_duration_ms_bucket{${labels},le="+Inf"} ${stats.requests}`,`eleanor_http_request_duration_ms_count{${labels}} ${stats.requests}`,`eleanor_http_request_duration_ms_sum{${labels}} ${stats.totalDurationMs.toFixed(2)}`);}
+    const slo=this.snapshot();lines.push("# HELP eleanor_slo_availability_ratio Rolling-window HTTP availability ratio.","# TYPE eleanor_slo_availability_ratio gauge",`eleanor_slo_availability_ratio ${slo.availabilityRatio}`,"# HELP eleanor_slo_latency_p95_ms Rolling-window p95 request latency.","# TYPE eleanor_slo_latency_p95_ms gauge",`eleanor_slo_latency_p95_ms ${slo.p95Ms}`);
+    return lines.join("\n")+"\n";
+  }
+}
+
+export class AlertDispatcher {
+  constructor({webhookUrl=process.env.ALERT_WEBHOOK_URL,token=process.env.ALERT_WEBHOOK_TOKEN,fetchImpl=fetch,now=()=>Date.now(),cooldownMs=300000,logger=createStructuredLogger()}={}) {
+    this.url=null;this.token=token;this.fetch=fetchImpl;this.now=now;this.cooldownMs=cooldownMs;this.logger=logger;this.lastSent=new Map();
+    if(webhookUrl){const parsed=new URL(webhookUrl);if(parsed.protocol!=="https:")throw new Error("ALERT_WEBHOOK_URL must use HTTPS.");this.url=parsed.toString();}
+  }
+  async sendAlert(name,details={}){
+    if(!this.url)return {sent:false,reason:"not-configured"};
+    const now=this.now(),last=this.lastSent.get(name)||0;if(now-last<this.cooldownMs)return {sent:false,reason:"cooldown"};
+    this.lastSent.set(name,now);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);timer.unref?.();
+    try{
+      const response=await this.fetch(this.url,{method:"POST",headers:{"content-type":"application/json",...(this.token?{authorization:`Bearer ${this.token}`}:{})},body:JSON.stringify({service:"Eleanor Ridge Super Intelligence",alert:name,occurredAt:new Date(now).toISOString(),details}),signal:controller.signal});
+      if(!response.ok)throw new Error(`Alert webhook returned HTTP ${response.status}.`);
+      return {sent:true};
+    }catch(error){this.logger.error("Alert delivery failed",{alert:name,error:error.message});return {sent:false,reason:"delivery-failed"};}
+    finally{clearTimeout(timer);}
+  }
+  async evaluate(slo){
+    const alerts=[];
+    if(slo.sampledRequests>=20&&!slo.availabilityMet)alerts.push(await this.sendAlert("availability_slo_breached",{availabilityRatio:slo.availabilityRatio,target:slo.availabilityTarget,sampledRequests:slo.sampledRequests,windowSeconds:slo.windowSeconds}));
+    if(slo.sampledRequests>=20&&!slo.latencyMet)alerts.push(await this.sendAlert("latency_slo_breached",{p95Ms:slo.p95Ms,targetMs:slo.latencyTargetMs,sampledRequests:slo.sampledRequests,windowSeconds:slo.windowSeconds}));
+    return alerts;
+  }
+}
