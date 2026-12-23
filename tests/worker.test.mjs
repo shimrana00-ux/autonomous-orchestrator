@@ -75,6 +75,7 @@ test("worker marks an unavailable skill as failed instead of executing arbitrary
 test("worker publishes busy and online heartbeats with the latest task outcome",async()=>{
  const beats=[];
  const queue={
+  registerAgent:async input=>input,
   claimTask:async()=>({id:"task-heartbeat",skill:"test.echo",input:{},lease_token:"lease-hb"}),
   heartbeatWorker:async input=>{beats.push(input);return input;},
   completeTask:async()=>({status:"completed"}),
