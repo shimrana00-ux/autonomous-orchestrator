@@ -90,6 +90,7 @@ export class WorkerRuntime {
       const settled = await this.queue.completeTask({
         taskId: task.id, workerId: this.workerId, leaseToken, tenantId:this.tenantId, result
       });
+      this.lastTaskOutcome = settled ? "completed" : "lease-lost";
       return { claimed: true, settled: Boolean(settled), taskId: task.id, outcome: settled ? "completed" : "lease-lost" };
     } catch (error) {
       if (leaseLost) return { claimed: true, settled: false, taskId: task.id, outcome: "lease-lost" };
@@ -97,12 +98,13 @@ export class WorkerRuntime {
         taskId: task.id, workerId: this.workerId, leaseToken, tenantId:this.tenantId,
         error: error instanceof Error ? error.message : String(error)
       });
+      this.lastTaskOutcome = settled ? "failed" : "lease-lost";
       return { claimed: true, settled: Boolean(settled), taskId: task.id, outcome: settled ? "failed" : "lease-lost" };
     } finally {
       clearInterval(heartbeatTimer);
       this.currentTask = null;
       this.lastTaskId = task.id;
-      this.lastTaskOutcome = leaseLost ? "lease-lost" : (this.lastTaskOutcome === "failed" ? "failed" : "completed");
+      if (leaseLost) this.lastTaskOutcome = "lease-lost";
       await this.heartbeat(this.stopping ? "draining" : "online");
     }
   }
