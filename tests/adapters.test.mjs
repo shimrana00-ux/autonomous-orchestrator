@@ -101,6 +101,22 @@ test("dead-letter adapter scopes listing and replay to tenant and sends operator
  assert.deepEqual(JSON.parse(calls[1].options.body),{p_tenant_id:"tenant-a",p_dead_letter_id:71,p_requested_by:"operator-7"});
 });
 
+test("model adapters emit client spans parented to the caller span",async()=>{
+ const calls=[],ended=[];const tracer={startSpan:options=>({traceId:options.traceId,spanId:"fedcba9876543210",end:result=>ended.push({options,result})})};
+ const fetchImpl=async(url,options)=>{calls.push({url,options});return Response.json(url.endsWith("/embeddings")?{data:[{embedding:[1,0]}]}:{choices:[{message:{content:"ok"}}],model:"test-model",usage:{prompt_tokens:1,completion_tokens:1}});};
+ const embedding=new OpenAICompatibleEmbeddings({apiKey:"provider-secret",fetchImpl,tracer});
+ const chat=new OpenAICompatibleChat({apiKey:"provider-secret",fetchImpl,tracer});
+ await embedding.embed("hello",{traceId:"0123456789abcdef0123456789abcdef",parentSpanId:"0123456789abcdef"});
+ await chat.complete({system:"safe",user:"hello",traceId:"0123456789abcdef0123456789abcdef",parentSpanId:"0123456789abcdef"});
+ assert.equal(ended.length,2);
+ assert.equal(ended[0].options.parentSpanId,"0123456789abcdef");
+ assert.equal(ended[0].options.name,"openai.embeddings");
+ assert.equal(ended[1].options.name,"openai.chat.completions");
+ assert.equal(ended[0].result.statusCode,1);
+ assert.match(calls[0].options.headers.traceparent,/^00-0123456789abcdef0123456789abcdef-fedcba9876543210-01$/);
+ assert.match(calls[1].options.headers.traceparent,/^00-0123456789abcdef0123456789abcdef-fedcba9876543210-01$/);
+});
+
 test("model adapters forward W3C trace context without exposing credentials",async()=>{
  const calls=[];
  const fetchImpl=async(url,options)=>{calls.push({url,options});return Response.json({data:[{embedding:[1,0]}],choices:[{message:{content:"ok"}}],model:"test-model",usage:{total_tokens:2}});};
