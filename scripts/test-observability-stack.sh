@@ -22,6 +22,7 @@ abort "Collector must export Prometheus metrics" unless collector.dig("exporters
 abort "Collector must export traces to Tempo over OTLP/HTTP" unless collector.dig("exporters", "otlphttp/tempo", "endpoint") == "http://tempo:4318"
 abort "Collector must have a traces pipeline" unless collector.dig("service", "pipelines", "traces", "receivers") == ["otlp"] && collector.dig("service", "pipelines", "traces", "exporters").include?("otlphttp/tempo")
 tempo = parsed.fetch("observability/tempo.yaml")
+abort "Local Tempo must explicitly use single-tenant mode behind localhost/private-network bindings" unless tempo["auth_enabled"] == false
 abort "Tempo must expose its HTTP query API" unless tempo.dig("server", "http_listen_port") == 3200
 abort "Tempo must use persistent local trace storage" unless tempo.dig("storage", "trace", "backend") == "local" && tempo.dig("storage", "trace", "wal", "path") == "/var/tempo/wal"
 datasources = parsed.fetch("observability/grafana/provisioning/datasources/datasources.yml").fetch("datasources")
