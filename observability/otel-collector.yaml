@@ -16,6 +16,10 @@ processors:
     send_batch_size: 1024
 
 exporters:
+  otlphttp/tempo:
+    endpoint: http://tempo:4318
+    tls:
+      insecure: true
   prometheus:
     endpoint: 0.0.0.0:9464
     send_timestamps: true
@@ -35,3 +39,7 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, batch]
       exporters: [prometheus]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/tempo]
