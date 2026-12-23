@@ -71,3 +71,19 @@ test("tenant API credentials enforce route scopes and expose tenant-only audit e
   assert.ok(events.events.some(event=>event.action==="scope.denied"));
   assert.ok(events.events.every(event=>event.tenantId==="tenant-alpha"));
 });
+
+test("worker operations endpoint enforces workers:read and requires durable storage",async t=>{
+ const port=18789;
+ const reader="worker-ops-read-token-at-least-24-characters";
+ const limited="worker-ops-limited-token-at-least-24-chars";
+ const child=spawn(process.execPath,["src/server.mjs"],{env:{...process.env,PORT:String(port),NODE_ENV:"production",SUPER_INTELLIGENCE_API_KEY:"",TENANT_API_KEYS:JSON.stringify([{token:reader,tenantId:"tenant-ops",scopes:["workers:read"]},{token:limited,tenantId:"tenant-ops",scopes:["tasks:read"]}]),SUPABASE_URL:"",SUPABASE_SERVICE_ROLE_KEY:"",OPENAI_API_KEY:""},stdio:"ignore"});
+ t.after(()=>child.kill("SIGTERM"));
+ const base=`http://127.0.0.1:${port}`;
+ let ready=false;
+ for(let i=0;i<50;i++){try{if((await fetch(base+"/health")).ok){ready=true;break;}}catch{} await new Promise(resolve=>setTimeout(resolve,100));}
+ assert.equal(ready,true);
+ const forbidden=await fetch(base+"/v1/ops/workers",{headers:{Authorization:`Bearer ${limited}`}});
+ assert.equal(forbidden.status,403);
+ const unavailable=await fetch(base+"/v1/ops/workers",{headers:{Authorization:`Bearer ${reader}`}});
+ assert.equal(unavailable.status,503);
+});
