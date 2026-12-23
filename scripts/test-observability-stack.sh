@@ -5,6 +5,7 @@ ruby - <<'RUBY'
 require "yaml"
 paths = %w[
   observability/otel-collector.yaml
+  observability/tempo.yaml
   observability/prometheus.yml
   observability/alerts.yml
   observability/alertmanager.yml
@@ -18,6 +19,11 @@ parsed = paths.to_h { |path| [path, YAML.safe_load_file(path, aliases: true)] }
 collector = parsed.fetch("observability/otel-collector.yaml")
 abort "OTLP receiver must expose HTTP and gRPC" unless collector.dig("receivers", "otlp", "protocols").keys.sort == %w[grpc http]
 abort "Collector must export Prometheus metrics" unless collector.dig("exporters", "prometheus", "endpoint") == "0.0.0.0:9464"
+abort "Collector must export traces to Tempo over OTLP/HTTP" unless collector.dig("exporters", "otlphttp/tempo", "endpoint") == "http://tempo:4318"
+abort "Collector must have a traces pipeline" unless collector.dig("service", "pipelines", "traces", "receivers") == ["otlp"] && collector.dig("service", "pipelines", "traces", "exporters").include?("otlphttp/tempo")
+tempo = parsed.fetch("observability/tempo.yaml")
+abort "Tempo must expose its HTTP query API" unless tempo.dig("server", "http_listen_port") == 3200
+abort "Tempo must use persistent local trace storage" unless tempo.dig("storage", "trace", "backend") == "local" && tempo.dig("storage", "trace", "wal", "path") == "/var/tempo/wal"
 prometheus = parsed.fetch("observability/prometheus.yml")
 abort "Prometheus must scrape the collector" unless prometheus.dig("scrape_configs", 0, "static_configs", 0, "targets").include?("otel-collector:9464")
 abort "Prometheus must load alert rules" unless prometheus.fetch("rule_files").include?("/etc/prometheus/alerts.yml")
@@ -35,10 +41,10 @@ rules = parsed.fetch("observability/alerts.yml").fetch("groups").flat_map { |gro
   abort "Missing worker alert rule: #{name}" unless rules.include?(name)
 end
 compose = parsed.fetch("docker-compose.observability.yml")
-%w[otel-collector prometheus alertmanager grafana].each do |service|
+%w[otel-collector tempo prometheus alertmanager grafana].each do |service|
   abort "Missing observability service: #{service}" unless compose.fetch("services").key?(service)
 end
-%w[prometheus-data alertmanager-data grafana-data].each do |volume|
+%w[tempo-data prometheus-data alertmanager-data grafana-data].each do |volume|
   abort "Missing persistent volume: #{volume}" unless compose.fetch("volumes").key?(volume)
 end
 puts "Observability YAML passed: OTLP receivers, Prometheus pipeline, alert rules, Grafana, Alertmanager, and persistent volumes."
@@ -48,6 +54,7 @@ node --input-type=module <<'NODE'
 import fs from "node:fs";
 const dashboard=JSON.parse(fs.readFileSync("observability/grafana/dashboards/eleanor-ridge-overview.json","utf8"));
 if(dashboard.uid!=="eleanor-ridge-observability")throw new Error("Grafana dashboard UID missing");
+if(!dashboard.panels.some(panel=>panel.type==="traces"&&panel.title==="Distributed execution traces"&&panel.datasource?.uid==="tempo"))throw new Error("Tempo distributed trace panel missing");
 const titles=dashboard.panels.map(panel=>panel.title);
 for(const title of ["API requests / second","5xx error rate","Aggregated rolling availability","p95 API latency","Active alerts and recent state","Alert firing history (Prometheus retention: 30 days)"])if(!titles.includes(title))throw new Error("Missing Grafana panel: "+title);
 if(!dashboard.panels.some(panel=>panel.type==="alertlist"))throw new Error("Grafana active alert panel missing");
@@ -88,6 +95,7 @@ wait_url(){
   echo "$label did not become ready" >&2
   return 1
 }
+wait_url "http://127.0.0.1:3200/ready" "Tempo"
 wait_url "http://127.0.0.1:9090/-/ready" "Prometheus"
 wait_url "http://127.0.0.1:9093/-/ready" "Alertmanager"
 wait_url "http://127.0.0.1:3000/api/health" "Grafana"
@@ -100,6 +108,19 @@ done
 if [[ "$dashboard_ready" != 1 ]]; then echo "Grafana dashboard was not provisioned." >&2; exit 1; fi
 node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-dashboard.json","utf8"));if(d.dashboard?.uid!=="eleanor-ridge-observability")process.exit(1);'
 
+trace_id="0123456789abcdef0123456789abcdef"
+cat > /tmp/er-otlp-trace-fixture.json <<'TRACE'
+{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"eleanor-ridge-worker"}},{"key":"service.instance.id","value":{"stringValue":"ci-worker-trace"}}]},"scopeSpans":[{"scope":{"name":"ci.trace"},"spans":[{"traceId":"0123456789abcdef0123456789abcdef","spanId":"fedcba9876543210","parentSpanId":"0123456789abcdef","name":"ci-distributed-worker-span","kind":1,"startTimeUnixNano":"1700000000000000000","endTimeUnixNano":"1700000000100000000","attributes":[{"key":"eleanor.task.outcome","value":{"stringValue":"completed"}}],"status":{"code":1}}]}]}]}
+TRACE
+curl --silent --show-error --fail -H "content-type: application/json" --data-binary @/tmp/er-otlp-trace-fixture.json http://127.0.0.1:4318/v1/traces >/dev/null
+trace_ready=0
+for _ in $(seq 1 30); do
+  if curl --silent --fail "http://127.0.0.1:3200/api/traces/$trace_id" >/tmp/er-tempo-trace.json 2>/dev/null && grep -q "ci-distributed-worker-span" /tmp/er-tempo-trace.json; then trace_ready=1; break; fi
+  sleep 2
+done
+if [[ "$trace_ready" != 1 ]]; then "${compose[@]}" logs tempo otel-collector >&2; echo "OTLP trace did not round-trip through the collector into Tempo." >&2; exit 1; fi
+node --input-type=module -e 'import fs from "node:fs";const t=JSON.parse(fs.readFileSync("/tmp/er-tempo-trace.json","utf8"));const text=JSON.stringify(t);if(!text.includes("fedcba9876543210")||!text.includes("0123456789abcdef"))process.exit(1);'
+echo "OTLP-to-Tempo integration passed: trace ID, parent span, and worker span were queryable."
 node --input-type=module > /tmp/er-otlp-fixture.json <<'NODE'
 const now=(BigInt(Date.now())*1000000n).toString();
 const start=(BigInt(Date.now()-1000)*1000000n).toString();
