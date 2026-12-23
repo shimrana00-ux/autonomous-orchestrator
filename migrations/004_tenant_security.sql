@@ -10,7 +10,7 @@ alter table public.orchestration_tasks drop constraint if exists orchestration_t
 alter table public.orchestration_tasks add constraint orchestration_tasks_pkey primary key(tenant_id,id);
 alter table public.orchestration_events drop constraint if exists orchestration_events_task_id_fkey;
 alter table public.orchestration_events add constraint orchestration_events_tenant_task_fkey
- foreign key(tenant_id,task_id) references public.orchestration_tasks(tenant_id,id) on delete set null;
+ foreign key(tenant_id,task_id) references public.orchestration_tasks(tenant_id,id) on delete cascade;
 alter table public.orchestration_tasks drop constraint if exists orchestration_tasks_idempotency_key_key;
 drop index if exists public.orchestration_tasks_tenant_idempotency_idx;
 alter table public.orchestration_tasks add constraint orchestration_tasks_tenant_idempotency_key unique(tenant_id,idempotency_key);
