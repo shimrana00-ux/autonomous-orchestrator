@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createSecurity, requiredScope } from "./security.mjs";
-import { AlertDispatcher, Observability, childTraceparent, createStructuredLogger, normalizeRoute, traceContext } from "./observability.mjs";
+import { AlertDispatcher, Observability, createStructuredLogger, normalizeRoute, traceContext } from "./observability.mjs";
 import { AgentOrchestrator, InMemoryMemoryStore, SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 
@@ -195,7 +195,7 @@ const server = createServer(async (req, res) => {
       requiredText(input.brand, "brand", 120);
       requiredText(input.title, "title", 240);
       const record = normalizeMemory({ ...input, id: input.id || randomUUID() });
-      if (!record.embedding && embeddings) record.embedding = await embeddings.embed([record.title, record.summary, record.tags.join(" ")].join("\n"));
+      if (!record.embedding && embeddings) record.embedding = await embeddings.embed([record.title, record.summary, record.tags.join(" ")].join("\n"),{traceId:req.trace.traceId});
       if (!record.embedding) return send(res, 503, { error: "No embedding supplied and no embedding provider configured." });
       if (record.status === "published" && !record.publishedAt) return send(res, 400, { error: "Published memories require publishedAt confirmation." });
       return send(res, 201, { memory: await store.upsert({...record,tenantId:req.tenantId}) });
@@ -338,7 +338,8 @@ const server = createServer(async (req, res) => {
       });
       return send(res, 200, { generatedAt:new Date(now).toISOString(), tenantId:req.tenantId, staleAfterSeconds, summary:{ total:enriched.length, online:enriched.filter(w=>w.health==="online").length, busy:enriched.filter(w=>w.health==="busy").length, draining:enriched.filter(w=>w.health==="draining").length, stale:enriched.filter(w=>w.health==="stale").length }, workers:enriched });
     }
-    if (req.method === "GET" && url.pathname === "/v1/metrics/prometheus") return sendText(res,200,observability.prometheus());\n    if (req.method === "GET" && url.pathname === "/v1/metrics") {
+    if (req.method === "GET" && url.pathname === "/v1/metrics/prometheus") return sendText(res,200,observability.prometheus());
+    if (req.method === "GET" && url.pathname === "/v1/metrics") {
       const tasks = queueStore ? await queueStore.listTasks({limit:1000,tenantId:req.tenantId}) : orchestrator.tasks();
       const taskCounts = Object.fromEntries(["queued", "running", "completed", "failed", "blocked"].map(status => [status, tasks.filter(task => task.status === status).length]));
       const agents = queueStore ? await queueStore.listAgents({tenantId:req.tenantId}) : orchestrator.agents();
