@@ -17,7 +17,7 @@ export class WorkerRuntime {
  }
  async runOnce(){
   const task=await this.queue.claimTask({workerId:this.workerId,leaseSeconds:this.leaseSeconds,tenantId:this.tenantId});if(!task)return {claimed:false};
-  const leaseToken=task.lease_token;const traceId=task.trace_id||randomUUID().replaceAll("-","");const taskStartedAt=this.clock();const queueWaitMs=task.created_at?Math.max(0,taskStartedAt-new Date(task.created_at).getTime()):0;if(!leaseToken)throw new Error("Claimed task did not include a lease token.");this.telemetry?.recordClaim(task.skill,queueWaitMs);this.currentTask={id:task.id,leaseToken,traceId};await this.heartbeat("busy");
+  const leaseToken=task.lease_token;const traceId=task.trace_id||randomUUID().replaceAll("-","");const taskStartedAt=this.clock();const queueWaitMs=task.created_at?Math.max(0,taskStartedAt-new Date(task.created_at).getTime()):null;if(!leaseToken)throw new Error("Claimed task did not include a lease token.");this.telemetry?.recordClaim(task.skill,queueWaitMs);this.currentTask={id:task.id,leaseToken,traceId};await this.heartbeat("busy");
   const skill=this.registry.get(task.skill);const circuitKey=skill?.providerKey||task.skill;const breaker=this.circuitFor(circuitKey);
   let probeToken=null,distributedPermit=null,coordinationError=null;
   if(skill&&typeof this.queue.acquireCircuitPermit==="function"){
