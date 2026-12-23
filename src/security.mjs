@@ -1,7 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
-const DEFAULT_SCOPES = ["memory:read","memory:write","agents:read","agents:write","tasks:read","tasks:write","workers:claim","workers:settle","metrics:read","audit:read"];
-
 function safeEqual(left, right) {
   const a = createHash("sha256").update(String(left)).digest();
   const b = createHash("sha256").update(String(right)).digest();
@@ -60,8 +58,9 @@ export function createSecurity({ env = process.env, now = () => Date.now(), wind
     hasScope: (credential,scope) => Boolean(credential && (credential.scopes.includes("*") || credential.scopes.includes(scope))),
     allowRateLimit,
     record,
-    auditEvents: ({limit=100}={}) => audit.slice(-Math.max(1,Math.min(500,Number(limit)||100))).reverse(),
-    credentialCount: credentials.length
+    auditEvents: ({limit=100,tenantId}={}) => audit.filter(item=>!tenantId||item.tenantId===tenantId).slice(-Math.max(1,Math.min(500,Number(limit)||100))).reverse(),
+    credentialCount: credentials.length,
+    tenantCount: new Set(credentials.map(item=>item.tenantId)).size
   };
 }
 
