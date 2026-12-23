@@ -27,9 +27,11 @@ export async function verifyProduction({baseUrl,token,fetchImpl=fetch}){
   const workers=await get("/v1/ops/workers",true);
   assert(workers.summary&&typeof workers.summary.total==="number"&&typeof workers.summary.stale==="number","Authenticated worker operations response is incomplete.");
   assert(workers.summary.total>0&&workers.summary.online+workers.summary.busy>0&&workers.summary.stale===0,"No healthy registered production worker is reporting heartbeats.");
+  const queue=await get("/v1/ops/queue",true);
+  assert(queue.queue&&queue.throughput&&queue.recovery&&Array.isArray(queue.stalledTasks),"Authenticated queue operations response is incomplete.");
   const audit=await get("/v1/security/audit",true);
   assert(Array.isArray(audit.events),"Authenticated security audit response is incomplete.");
-  return {health:"passed",metrics:"passed",workers:"passed",audit:"passed"};
+  return {health:"passed",metrics:"passed",workers:"passed",queue:"passed",audit:"passed"};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
