@@ -17,7 +17,13 @@ The service reports its active mode at `GET /health` and `GET /v1/metrics`.
 
 The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. Unit and adapter tests cover lease RPC request construction, snapshot compatibility, and API behavior; a live Supabase migration and real-database concurrency/restart test have not yet been run because no project credentials are configured here.
 
-## Autonomous worker runtime\n\nRun `npm run startWorker` as a separate long-lived process after applying `migrations/003_normalized_queue.sql`. Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; configure `OPENAI_API_KEY` only when the selected built-in skills require model access. Set a unique `WORKER_ID` per process. `WORKER_LEASE_SECONDS` accepts 15–900 seconds and defaults to 60; `WORKER_POLL_INTERVAL_MS` defaults to 1500. Workers register their available skill names, poll for matching tasks, renew leases periodically, and settle only with the lease token returned by the claim. Run multiple processes with unique IDs to increase throughput.\n\nSIGTERM/SIGINT stops new claims and lets the current handler finish. Handlers are not forcibly cancelled on shutdown or lease loss; use bounded I/O timeouts and idempotent side effects because a lease-expired task can be reclaimed and retried. Never treat task input as executable code.\n\n## Database and embeddings
+## Autonomous worker runtime
+
+Run `npm run startWorker` as a separate long-lived process after applying `migrations/003_normalized_queue.sql`. Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; configure `OPENAI_API_KEY` only when the selected built-in skills require model access. Set a unique `WORKER_ID` per process. `WORKER_LEASE_SECONDS` accepts 15–900 seconds and defaults to 60; `WORKER_POLL_INTERVAL_MS` defaults to 1500. Workers register their available skill names, poll for matching tasks, renew leases periodically, and settle only with the lease token returned by the claim. Run multiple processes with unique IDs to increase throughput.
+
+SIGTERM/SIGINT stops new claims and lets the current handler finish. Handlers are not forcibly cancelled on shutdown or lease loss; use bounded I/O timeouts and idempotent side effects because a lease-expired task can be reclaimed and retried. Never treat task input as executable code.
+
+## Database and embeddings
 
 The migration declares `vector(1536)`. Configure the embedding provider to emit exactly 1,536 dimensions. A model or provider that returns a different dimension is incompatible until the migration and index are updated together.
 
