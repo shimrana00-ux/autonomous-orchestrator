@@ -4,6 +4,8 @@ alter table public.orchestration_agents add column if not exists tenant_id text 
 alter table public.orchestration_tasks add column if not exists tenant_id text not null default 'eleanor-ridge';
 alter table public.orchestration_events add column if not exists tenant_id text not null default 'eleanor-ridge';
 
+alter table public.content_memory drop constraint if exists content_memory_pkey;
+alter table public.content_memory add constraint content_memory_pkey primary key(tenant_id,id);
 alter table public.orchestration_agents drop constraint if exists orchestration_agents_pkey;
 alter table public.orchestration_agents add constraint orchestration_agents_pkey primary key(tenant_id,id);
 alter table public.orchestration_events drop constraint if exists orchestration_events_task_id_fkey;
