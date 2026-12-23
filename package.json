@@ -10,7 +10,7 @@
   "scripts": {
     "test": "node --test",
     "start": "node src/server.mjs",
-    "check": "node --check src/core.mjs && node --check src/adapters.mjs && node --check src/server.mjs && node --check src/worker.mjs && node --check src/worker-entry.mjs && node --check src/security.mjs && node --check scripts/production-smoke.mjs",
+    "check": "node --check src/core.mjs && node --check src/adapters.mjs && node --check src/server.mjs && node --check src/worker.mjs && node --check src/worker-pool.mjs && node --check src/worker-entry.mjs && node --check src/security.mjs && node --check scripts/production-smoke.mjs",
     "startWorker": "node src/worker-entry.mjs",
     "smoke:production": "node scripts/production-smoke.mjs"
   }
