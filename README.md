@@ -10,7 +10,7 @@ A modular, testable foundation for persistent multi-agent orchestration and sema
 - Deadlock protection: unresolved dependencies and unstaffed skills become blocked instead of spinning forever.
 - Semantic vector similarity and configurable deduplication decisions.
 - Brand-isolated memory search.
-- Supabase PostgreSQL + pgvector persistence adapter.
+- Supabase PostgreSQL + pgvector semantic-memory persistence.\n- Versioned Supabase JSONB snapshots for agent registrations, tasks, and execution events, with restart recovery and per-transition persistence.
 - OpenAI-compatible embedding adapter.
 - Authenticated HTTP API for health checks, memory writes/search, agent registration, task scheduling/execution, skill discovery, and event inspection.
 - Request-body limits and structured input validation on API write/dispatch routes.
