@@ -30,7 +30,7 @@ export class SupabaseMemoryAdapter {
   }
   async upsert(record) {
     const row = { tenant_id:record.tenantId || "eleanor-ridge", id: record.id, brand: record.brand, title: record.title, summary: record.summary, pillar: record.pillar, tags: record.tags, source_urls: record.sourceUrls, status: record.status, published_at: record.publishedAt, embedding: record.embedding, metadata: record.metadata };
-    return this.#request("content_memory?on_conflict=id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body: JSON.stringify(row) });
+    return this.#request("content_memory?on_conflict=tenant_id,id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body: JSON.stringify(row) });
   }
   async search({ embedding, brand, tenantId = "eleanor-ridge", pillar, since, limit = 5 }) {
     return this.#request("rpc/search_content_memory_for_tenant", { method:"POST", body:JSON.stringify({ query_embedding:embedding, filter_tenant_id:tenantId, filter_brand:brand, filter_pillar:pillar ?? null, since_at:since ?? null, match_count:limit }) });
