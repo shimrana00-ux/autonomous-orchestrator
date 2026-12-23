@@ -117,3 +117,51 @@ test("worker opens a skill circuit after repeated failures and safely defers lat
   assert.equal(failures[1].failureClass, "circuit_open");
   assert.equal(worker.circuitFor("test.echo").snapshot().state, "open");
 });
+
+test("worker defers provider execution when the shared breaker denies a fleet-wide permit", async () => {
+  let handlerCalls=0, failure;
+  const queue={
+    claimTask:async()=>({id:"shared-breaker-task",skill:"test.echo",input:{},lease_token:"shared-lease"}),
+    acquireCircuitPermit:async()=>({allowed:false,state:"open",retry_at:new Date(Date.now()+30000).toISOString()}),
+    failTask:async input=>{failure=input;return {status:"queued"};}
+  };
+  const worker=new WorkerRuntime({queue,registry:registry(async()=>{handlerCalls++;return "unsafe";}),workerId:"worker-shared-breaker",logger:{error(){},warn(){}}});
+  const result=await worker.runOnce();
+  assert.equal(result.outcome,"circuit-open");
+  assert.equal(handlerCalls,0);
+  assert.equal(failure.failureClass,"circuit_open");
+});
+
+test("worker fails closed when distributed circuit coordination is unavailable", async () => {
+  let handlerCalls=0, failure;
+  const queue={
+    claimTask:async()=>({id:"coordination-down-task",skill:"test.echo",input:{},lease_token:"coordination-lease"}),
+    acquireCircuitPermit:async()=>{throw new Error("database unavailable");},
+    failTask:async input=>{failure=input;return {status:"queued"};}
+  };
+  const worker=new WorkerRuntime({queue,registry:registry(async()=>{handlerCalls++;return "unsafe";}),workerId:"worker-coordination-down",logger:{error(){},warn(){}}});
+  const result=await worker.runOnce();
+  assert.equal(result.outcome,"circuit-coordination-unavailable");
+  assert.equal(handlerCalls,0);
+  assert.equal(failure.failureClass,"circuit_open");
+});
+
+test("worker reports provider failures and successful recovery to shared breaker storage", async () => {
+  const events=[];
+  const queue={
+    claimTask:async()=>({id:"distributed-task",skill:"test.echo",input:{},lease_token:"distributed-lease"}),
+    acquireCircuitPermit:async()=>({allowed:true,state:"half-open",probe_token:"probe-token"}),
+    recordCircuitFailure:async input=>{events.push(["failure",input]);},
+    recordCircuitSuccess:async input=>{events.push(["success",input]);},
+    failTask:async()=>({status:"queued"}),
+    completeTask:async()=>({status:"completed"})
+  };
+  const failing=new WorkerRuntime({queue,registry:registry(async()=>{throw new Error("provider outage");}),workerId:"worker-probe-fail",logger:{error(){},warn(){}}});
+  await failing.runOnce();
+  assert.equal(events[0][0],"failure");
+  assert.equal(events[0][1].probeToken,"probe-token");
+  const succeeding=new WorkerRuntime({queue,registry:registry(async()=>({ok:true})),workerId:"worker-probe-success",logger:{error(){},warn(){}}});
+  await succeeding.runOnce();
+  assert.equal(events[1][0],"success");
+  assert.equal(events[1][1].probeToken,"probe-token");
+});
