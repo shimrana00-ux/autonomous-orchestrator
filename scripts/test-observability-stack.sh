@@ -97,6 +97,7 @@ wait_url(){
   echo "$label did not become ready" >&2
   return 1
 }
+wait_url "http://127.0.0.1:13133/" "OpenTelemetry Collector"
 wait_url "http://127.0.0.1:3200/ready" "Tempo"
 wait_url "http://127.0.0.1:9090/-/ready" "Prometheus"
 wait_url "http://127.0.0.1:9093/-/ready" "Alertmanager"
@@ -121,7 +122,8 @@ const end=BigInt(Date.now())*1000000n;const start=end-100000000n;
 const span={traceId:"0123456789abcdef0123456789abcdef",spanId:"fedcba9876543210",parentSpanId:"0123456789abcdef",name:"ci-distributed-worker-span",kind:1,startTimeUnixNano:start.toString(),endTimeUnixNano:end.toString(),attributes:[{key:"eleanor.task.outcome",value:{stringValue:"completed"}}],status:{code:1}};
 process.stdout.write(JSON.stringify({resourceSpans:[{resource:{attributes:[{key:"service.name",value:{stringValue:"eleanor-ridge-worker"}},{key:"service.instance.id",value:{stringValue:"ci-worker-trace"}}]},scopeSpans:[{scope:{name:"ci.trace"},spans:[span]}]}]}));
 NODE
-curl --silent --show-error --fail -H "content-type: application/json" --data-binary @/tmp/er-otlp-trace-fixture.json http://127.0.0.1:4318/v1/traces >/dev/null
+trace_ingest_status="$(curl --silent --show-error --output /tmp/er-otlp-trace-response.txt --write-out "%{http_code}" -H "content-type: application/json" --data-binary @/tmp/er-otlp-trace-fixture.json http://127.0.0.1:4318/v1/traces)"
+if [[ "$trace_ingest_status" != "200" && "$trace_ingest_status" != "202" ]]; then "${compose[@]}" logs otel-collector tempo >&2; cat /tmp/er-otlp-trace-response.txt >&2; echo "OTLP trace ingestion returned HTTP $trace_ingest_status." >&2; exit 1; fi
 trace_ready=0
 for _ in $(seq 1 30); do
   if curl --silent --fail "http://127.0.0.1:3200/api/traces/$trace_id" >/tmp/er-tempo-trace.json 2>/dev/null && grep -q "ci-distributed-worker-span" /tmp/er-tempo-trace.json; then trace_ready=1; break; fi
