@@ -1,23 +1,21 @@
 import { childTraceparent } from "./observability.mjs";
 export class OpenAICompatibleEmbeddings {
-  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.EMBEDDING_MODEL || "text-embedding-3-small", baseUrl = process.env.EMBEDDING_BASE_URL || "https://api.openai.com/v1", fetchImpl=fetch } = {}) {
+  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.EMBEDDING_MODEL || "text-embedding-3-small", baseUrl = process.env.EMBEDDING_BASE_URL || "https://api.openai.com/v1", fetchImpl=fetch, tracer=null } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for semantic embeddings.");
-    this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, ""); this.fetch=fetchImpl;
+    this.apiKey=apiKey;this.model=model;this.baseUrl=baseUrl.replace(/\\/$/,"");this.fetch=fetchImpl;this.tracer=tracer;
   }
-  async embed(text,{traceId=null}={}) {
-    const traceparent=childTraceparent(traceId);
-    const response = await this.fetch(`${this.baseUrl}/embeddings`, {
-      method: "POST", headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(traceparent?{traceparent}:{}) },
-      body: JSON.stringify({ model: this.model, input: text })
-    });
-    if (!response.ok) throw new Error(`Embedding provider returned ${response.status}: ${(await response.text()).slice(0,300)}`);
-    const body = await response.json();
-    const vector = body.data?.[0]?.embedding;
-    if (!Array.isArray(vector) || !vector.length) throw new Error("Embedding provider returned no vector.");
-    return vector;
+  async embed(text,{traceId=null,parentSpanId=null}={}) {
+    const span=this.tracer?.startSpan({traceId,parentSpanId,name:"openai.embeddings",kind:3,attributes:{"server.address":new URL(this.baseUrl).host,"http.request.method":"POST","gen_ai.operation.name":"embeddings","gen_ai.request.model":this.model}});
+    try {
+      const traceparent=span?"00-"+span.traceId+"-"+span.spanId+"-01":childTraceparent(traceId);
+      const response=await this.fetch(this.baseUrl+"/embeddings",{method:"POST",headers:{Authorization:"Bearer "+this.apiKey,"Content-Type":"application/json",...(traceparent?{traceparent}:{})},body:JSON.stringify({model:this.model,input:text})});
+      if(!response.ok)throw new Error("Embedding provider returned "+response.status+": "+(await response.text()).slice(0,300));
+      const body=await response.json();const vector=body.data?.[0]?.embedding;
+      if(!Array.isArray(vector)||!vector.length)throw new Error("Embedding provider returned no vector.");
+      span?.end({statusCode:1,attributes:{"http.response.status_code":response.status}});return vector;
+    } catch(error) { span?.end({statusCode:2,statusMessage:error.message,attributes:{"error.type":"provider_error"}});throw error; }
   }
 }
-
 export class SupabaseMemoryAdapter {
   constructor({ url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY } = {}) {
     if (!url || !serviceKey) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
@@ -41,34 +39,23 @@ export class SupabaseMemoryAdapter {
 
 
 export class OpenAICompatibleChat {
-  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.CHAT_MODEL || "gpt-4.1-mini", baseUrl = process.env.CHAT_BASE_URL || "https://api.openai.com/v1", fetchImpl=fetch } = {}) {
+  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.CHAT_MODEL || "gpt-4.1-mini", baseUrl = process.env.CHAT_BASE_URL || "https://api.openai.com/v1", fetchImpl=fetch, tracer=null } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for model reasoning.");
-    this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, ""); this.fetch=fetchImpl;
+    this.apiKey=apiKey;this.model=model;this.baseUrl=baseUrl.replace(/\\/$/,"");this.fetch=fetchImpl;this.tracer=tracer;
   }
-  async complete({ system, user, temperature = 0.2, maxTokens = 1200, traceId = null }) {
-    const traceparent=childTraceparent(traceId);
-    const response = await this.fetch(`${this.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(traceparent?{traceparent}:{}) },
-      body: JSON.stringify({
-        model: this.model,
-        temperature,
-        max_tokens: maxTokens,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user }
-        ]
-      })
-    });
-    if (!response.ok) throw new Error(`Chat provider returned ${response.status}: ${(await response.text()).slice(0,300)}`);
-    const body = await response.json();
-    const text = body.choices?.[0]?.message?.content;
-    if (typeof text !== "string" || !text.trim()) throw new Error("Chat provider returned an empty completion.");
-    return { text, model: body.model || this.model, usage: body.usage ?? null };
+  async complete({system,user,temperature=0.2,maxTokens=1200,traceId=null,parentSpanId=null}) {
+    const span=this.tracer?.startSpan({traceId,parentSpanId,name:"openai.chat.completions",kind:3,attributes:{"server.address":new URL(this.baseUrl).host,"http.request.method":"POST","gen_ai.operation.name":"chat","gen_ai.request.model":this.model}});
+    try {
+      const traceparent=span?"00-"+span.traceId+"-"+span.spanId+"-01":childTraceparent(traceId);
+      const response=await this.fetch(this.baseUrl+"/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+this.apiKey,"Content-Type":"application/json",...(traceparent?{traceparent}:{})},body:JSON.stringify({model:this.model,temperature,max_tokens:maxTokens,messages:[{role:"system",content:system},{role:"user",content:user}]})});
+      if(!response.ok)throw new Error("Chat provider returned "+response.status+": "+(await response.text()).slice(0,300));
+      const body=await response.json();const text=body.choices?.[0]?.message?.content;
+      if(typeof text!=="string"||!text.trim())throw new Error("Chat provider returned an empty completion.");
+      span?.end({statusCode:1,attributes:{"http.response.status_code":response.status,"gen_ai.usage.input_tokens":body.usage?.prompt_tokens??0,"gen_ai.usage.output_tokens":body.usage?.completion_tokens??0}});
+      return {text,model:body.model||this.model,usage:body.usage??null};
+    } catch(error) { span?.end({statusCode:2,statusMessage:error.message,attributes:{"error.type":"provider_error"}});throw error; }
   }
 }
-
-
 export class SupabaseOrchestrationAdapter {
   constructor({ url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY, fetchImpl = fetch } = {}) {
     if (!url || !serviceKey) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
