@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {AlertDispatcher,Observability,OtlpMetricsExporter,OtlpTraceExporter,createStructuredLogger,normalizeRoute,traceContext} from "../src/observability.mjs";
+import {AlertDispatcher,Observability,OtlpLogsExporter,OtlpMetricsExporter,OtlpTraceExporter,createStructuredLogger,normalizeRoute,traceContext} from "../src/observability.mjs";
 
 test("trace context accepts W3C traceparent and rejects malformed context",()=>{
  const trace=traceContext({traceparent:"00-0123456789abcdef0123456789abcdef-0123456789abcdef-01","x-request-id":"req-123"});
@@ -171,4 +171,35 @@ test("OTLP trace exporter bounds memory, retries failed batches, and stays disab
  for(let i=0;i<70;i++){const span=exporter.startSpan({name:"bounded.span"});span.end();}
  assert.equal(exporter.status.queuedSpans,64);assert.equal(exporter.status.droppedSpans,6);
  const failed=await exporter.flush();assert.equal(failed.reason,"export-failed");assert.equal(calls,1);assert.equal(exporter.status.queuedSpans,64);assert.equal(exporter.status.exportFailures,1);
+});
+
+
+test("OTLP log exporter preserves service identity, severity, trace correlation, and redaction",async()=>{
+ let request;let now=1_700_000_000_000;
+ const exporter=new OtlpLogsExporter({endpoint:"https://collector.example.test/otlp",serviceName:"eleanor-ridge-worker",instanceId:"worker-log-test",environment:"test",now:()=>now,headers:"x-collector-key=collector-secret",fetchImpl:async(url,options)=>{request={url,options};return new Response(null,{status:200});}});
+ const lines=[];const logger=createStructuredLogger({service:"eleanor-ridge-worker",write:line=>lines.push(JSON.parse(line)),exporter});
+ logger.error("Worker task failed",{traceId:"0123456789abcdef0123456789abcdef",spanId:"1111111111111111",taskId:"task-1",authorization:"Bearer private-token",error:"sk-proj-abcdefghijklmnopqrstuvwxyz"});
+ assert.equal(lines.length,1);assert.equal(lines[0].authorization,"[REDACTED]");assert.doesNotMatch(lines[0].error,/sk-proj/);
+ assert.equal(exporter.status.queuedRecords,1);
+ assert.deepEqual(await exporter.flush(),{sent:1});
+ assert.equal(request.url,"https://collector.example.test/otlp/v1/logs");
+ assert.equal(request.options.headers["x-collector-key"],"collector-secret");
+ const resource=JSON.parse(request.options.body).resourceLogs[0];
+ assert.equal(resource.resource.attributes.find(a=>a.key==="service.name").value.stringValue,"eleanor-ridge-worker");
+ assert.equal(resource.resource.attributes.find(a=>a.key==="service.instance.id").value.stringValue,"worker-log-test");
+ const log=resource.scopeLogs[0].logRecords[0];
+ assert.equal(log.severityText,"ERROR");assert.equal(log.severityNumber,17);
+ assert.equal(log.traceId,"0123456789abcdef0123456789abcdef");assert.equal(log.spanId,"1111111111111111");
+ assert.equal(log.body.stringValue,"Worker task failed");
+ assert.equal(log.attributes.find(a=>a.key==="authorization").value.stringValue,"[REDACTED]");
+ assert.doesNotMatch(JSON.stringify(log),/private-token|sk-proj/);
+ assert.equal(exporter.status.queuedRecords,0);
+});
+
+test("OTLP log exporter bounds memory, retries failed batches, and stays disabled without endpoint",async()=>{
+ const disabled=new OtlpLogsExporter({endpoint:""});assert.equal(disabled.enabled,false);assert.deepEqual(await disabled.flush(),{sent:0,reason:"not-configured"});
+ let calls=0;const exporter=new OtlpLogsExporter({endpoint:"http://collector:4318",maxQueue:64,fetchImpl:async()=>{calls++;return new Response("unavailable",{status:503});}});
+ for(let i=0;i<70;i++)exporter.record({message:"bounded log",level:"info",timestamp:new Date().toISOString()});
+ assert.equal(exporter.status.queuedRecords,64);assert.equal(exporter.status.droppedRecords,6);
+ assert.deepEqual(await exporter.flush(),{sent:0,reason:"export-failed"});assert.equal(calls,1);assert.equal(exporter.status.queuedRecords,64);assert.equal(exporter.status.exportFailures,1);
 });
