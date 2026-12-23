@@ -23,6 +23,10 @@ end
 abort "API health check must use /health" unless api["healthCheckPath"] == "/health"
 abort "API must request tenant API credentials as a secret" unless api.fetch("envVars").any? { |entry| entry["key"] == "TENANT_API_KEYS" && entry["sync"] == false }
 abort "Worker must start the durable worker entrypoint" unless worker["dockerCommand"] == "node src/worker-entry.mjs"
-abort "Worker tenant must be Eleanor Ridge" unless worker.fetch("envVars").any? { |entry| entry["key"] == "TENANT_ID" && entry["value"] == "eleanor-ridge" }
-puts "Render Blueprint passed: API, worker, secret references, health check, deployment ordering, and Ohio region."
+worker_vars = worker.fetch("envVars").to_h { |entry| [entry.fetch("key"), entry] }
+abort "Worker tenant must be Eleanor Ridge" unless worker_vars.dig("TENANT_ID", "value") == "eleanor-ridge"
+abort "Worker heartbeat interval must be configured" unless worker_vars.dig("WORKER_HEARTBEAT_INTERVAL_MS", "value") == "15000"
+api_vars = api.fetch("envVars").to_h { |entry| [entry.fetch("key"), entry] }
+abort "API stale-worker threshold must be configured" unless api_vars.dig("WORKER_STALE_SECONDS", "value") == "60"
+puts "Render Blueprint passed: API, worker, secret references, health check, worker heartbeat cadence, stale threshold, deployment ordering, and Ohio region."
 RUBY
