@@ -126,7 +126,7 @@ jobs:
           {
             echo "## Eleanor Ridge production release"
             echo "- Commit: `$GITHUB_SHA`"
-            echo "- Container: `ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA`"
+            echo "- Container: `ghcr.io/$GITHUB_REPOSITORY:sha-$GITHUB_SHA`"
             echo "- Image digest: `$IMAGE_DIGEST`"
             echo "- Supabase migrations: applied and listed after deployment"
             echo "- Production API smoke checks: passed"
