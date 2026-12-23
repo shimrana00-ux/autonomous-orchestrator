@@ -71,6 +71,7 @@ trap cleanup EXIT
 "${compose[@]}" config --quiet
 alerting_secret="$(mktemp)"
 printf '%s' 'https://alerts.example.invalid/ci' > "$alerting_secret"
+  chmod 644 "$alerting_secret"
 ALERTMANAGER_WEBHOOK_URL_FILE="$alerting_secret" docker compose -p er-alerting-config-ci -f docker-compose.observability.yml -f docker-compose.alerting.yml config --quiet
 docker run --rm --entrypoint=/bin/amtool -v "$PWD/observability/alertmanager-notifications.yml:/etc/alertmanager/config.yml:ro" -v "$alerting_secret:/run/secrets/alertmanager_webhook_url:ro" prom/alertmanager:v0.28.1 check-config /etc/alertmanager/config.yml
   docker run --rm --entrypoint=/bin/promtool -v "$PWD/observability/alerts.yml:/etc/prometheus/alerts.yml:ro" prom/prometheus:v3.2.1 check rules /etc/prometheus/alerts.yml
