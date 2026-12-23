@@ -17,4 +17,4 @@ if [[ "$ready" != 1 ]]; then docker logs "$NAME" >&2; echo "Container did not be
 node --input-type=module -e 'import fs from "node:fs";const h=JSON.parse(fs.readFileSync("/tmp/er-container-health.json","utf8"));if(h.ok!==true||h.storage!=="ephemeral-memory")process.exit(1);'
 curl --silent --fail -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/v1/metrics" >/tmp/er-container-metrics.json
 node --input-type=module -e 'import fs from "node:fs";const m=JSON.parse(fs.readFileSync("/tmp/er-container-metrics.json","utf8"));if(m.service!=="Eleanor Ridge Super Intelligence"||typeof m.tasks?.total!=="number")process.exit(1);'
-printf 'Container integration passed: non-root image startup, health endpoint, and authenticated metrics.\\n'
+printf 'Container integration passed: non-root image startup, health endpoint, and authenticated metrics.\n'
