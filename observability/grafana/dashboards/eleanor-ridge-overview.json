@@ -884,10 +884,7 @@
           "uid": "prometheus"
         },
         "refresh": 2,
-        "query": {
-          "query": "label_values(eleanor_worker_tasks_total, service_instance_id)",
-          "refId": "Prometheus-worker"
-        },
+        "query": "label_values(eleanor_worker_tasks_total, service_instance_id)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -896,7 +893,9 @@
           "selected": true,
           "text": "All",
           "value": "$__all"
-        }
+        },
+        "definition": "label_values(eleanor_worker_tasks_total, service_instance_id)",
+        "regex": ""
       },
       {
         "name": "skill",
@@ -907,10 +906,7 @@
           "uid": "prometheus"
         },
         "refresh": 2,
-        "query": {
-          "query": "label_values(eleanor_worker_skill_tasks_total, skill)",
-          "refId": "Prometheus-skill"
-        },
+        "query": "label_values(eleanor_worker_skill_tasks_total, skill)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -919,7 +915,9 @@
           "selected": true,
           "text": "All",
           "value": "$__all"
-        }
+        },
+        "definition": "label_values(eleanor_worker_skill_tasks_total, skill)",
+        "regex": ""
       }
     ]
   },
