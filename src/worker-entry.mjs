@@ -15,6 +15,7 @@ const chat = process.env.OPENAI_API_KEY ? new OpenAICompatibleChat() : null;
 const registry = new SkillRegistry();
 
 registry.register("memory.search", {
+  providerKey: "openai",
   description: "Search published semantic memories within a brand namespace.",
   tags: ["memory", "retrieval"],
   handler: async input => {
@@ -24,6 +25,7 @@ registry.register("memory.search", {
   }
 });
 registry.register("memory.deduplicate", {
+  providerKey: "openai",
   description: "Compare a candidate topic with published memories and recommend keep, review, or reject.",
   tags: ["memory", "quality"],
   handler: async input => {
@@ -37,6 +39,7 @@ registry.register("memory.deduplicate", {
   }
 });
 registry.register("memory.write", {
+  providerKey: "openai",
   description: "Store a topic, summary, and vector in the configured memory backend.",
   tags: ["memory", "write"],
   handler: async input => {
@@ -48,6 +51,7 @@ registry.register("memory.write", {
   }
 });
 registry.register("reasoning.synthesize", {
+  providerKey: "openai",
   description: "Synthesize supplied context into a constrained deliverable.",
   tags: ["reasoning", "writing"],
   handler: async input => {
