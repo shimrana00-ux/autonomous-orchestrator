@@ -12,7 +12,9 @@ A modular, testable foundation for persistent multi-agent orchestration and sema
 - Brand-isolated memory search.
 - Supabase PostgreSQL + pgvector semantic-memory persistence.
 - Supabase normalized agent, task, and event tables with transactional worker leases, idempotent enqueue, and stale-lease recovery.
-- Lease-aware autonomous worker runtime with polling, periodic lease renewal, capability registration, graceful shutdown, and failure settlement.
+- Lease-aware autonomous worker runtime with polling, periodic lease renewal, durable liveness heartbeats, task-outcome telemetry, capability registration, graceful shutdown, and failure settlement.
+- Tenant-scoped worker operations endpoint with online/busy/draining/stale classification, heartbeat age, and stale-worker detection.
+- Queue observability including oldest queued task timestamp and queue age in authenticated metrics.
 - OpenAI-compatible embedding and reasoning adapters.
 - Authenticated HTTP API for health checks, memory writes/search, agent registration, task scheduling/execution, skill discovery, and event inspection.
 - Request-body limits, secure response headers, scoped tenant API credentials, per-tenant rate limits, and tenant-filtered audit history.
@@ -44,7 +46,7 @@ curl http://localhost:8787/health
 Configure the service before production use:
 
 - `SUPER_INTELLIGENCE_API_KEY`: legacy single-tenant administrator credential; use `TENANT_API_KEYS` for scoped tenant credentials.
-- `TENANT_API_KEYS`: JSON array of `{ token, tenantId, scopes }` records; tokens must be at least 24 characters. Supported scopes include `memory:read`, `memory:write`, `agents:read`, `agents:write`, `tasks:read`, `tasks:write`, `workers:claim`, `workers:settle`, `metrics:read`, and `audit:read`.
+- `TENANT_API_KEYS`: JSON array of `{ token, tenantId, scopes }` records; tokens must be at least 24 characters. Supported scopes include `memory:read`, `memory:write`, `agents:read`, `agents:write`, `tasks:read`, `tasks:write`, `workers:claim`, `workers:settle`, `workers:read`, `metrics:read`, and `audit:read`.
 - `API_RATE_LIMIT_PER_MINUTE`: per-tenant/IP API request budget; defaults to 120.
 - `OPENAI_API_KEY`: enables query/write embeddings and model reasoning skills.
 - `EMBEDDING_MODEL`: defaults to `text-embedding-3-small`.
@@ -55,8 +57,10 @@ Configure the service before production use:
 - `WORKER_ID`: optional stable worker identifier.
 - `WORKER_LEASE_SECONDS`: worker lease duration (15–900 seconds; default 60).
 - `WORKER_POLL_INTERVAL_MS`: idle queue polling interval (default 1500).
+- `WORKER_HEARTBEAT_INTERVAL_MS`: durable worker liveness heartbeat interval (default 15000).
+- `WORKER_STALE_SECONDS`: API threshold for classifying a worker heartbeat as stale (default 60).
 
-Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `migrations/003_normalized_queue.sql`, and `migrations/004_tenant_security.sql` to a Supabase project before enabling persistent memory and durable workers. The vector migration uses 1,536-dimensional embeddings; use a matching embedding model/output dimension. Migration 004 adds tenant-scoped composite keys and tenant-aware queue/memory RPCs. With Supabase configured, agent registrations, tasks, and events use normalized tables. Workers claim tasks through transactional RPCs with leases; idempotency keys prevent duplicate enqueue, and expired leases can be reclaimed. Run a durable worker as a separate long-lived process with `npm run startWorker`. It registers its built-in capabilities, claims matching tasks, renews leases while handlers execute, and only settles tasks with its current lease token. Run multiple worker processes with distinct `WORKER_ID` values against the same Supabase queue. Without Supabase, the local development scheduler remains process-local.
+Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `migrations/003_normalized_queue.sql`, `migrations/004_tenant_security.sql`, and `migrations/005_worker_observability.sql` to a Supabase project before enabling persistent memory and durable workers. The vector migration uses 1,536-dimensional embeddings; use a matching embedding model/output dimension. Migration 004 adds tenant-scoped composite keys and tenant-aware queue/memory RPCs. With Supabase configured, agent registrations, tasks, and events use normalized tables. Workers claim tasks through transactional RPCs with leases; idempotency keys prevent duplicate enqueue, and expired leases can be reclaimed. Run a durable worker as a separate long-lived process with `npm run startWorker`. It registers its built-in capabilities, claims matching tasks, renews leases while handlers execute, and only settles tasks with its current lease token. Run multiple worker processes with distinct `WORKER_ID` values against the same Supabase queue. Without Supabase, the local development scheduler remains process-local.
 
 ## API
 
@@ -70,7 +74,8 @@ Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `
 - `POST /v1/queue/:taskId/complete` and `/fail` — settle a task only when the worker owns its unexpired lease.
 - `POST /v1/tasks/run` — local development scheduler only; disabled in durable Supabase mode.
 - `GET /v1/events` — inspect the execution event log.
-- `GET /v1/metrics` — inspect tenant-scoped task-state counts, agent activity, registered skills, and storage mode.
+- `GET /v1/metrics` — inspect tenant-scoped task-state counts, agent activity, registered skills, storage mode, and oldest queued task age.
+- `GET /v1/ops/workers` — inspect durable worker heartbeats, online/busy/draining/stale counts, heartbeat age, current task, and last task outcome; requires `workers:read`.
 - `GET /v1/security/audit` — inspect recent tenant-scoped security audit events; requires `audit:read`.
 
 ## Durable worker process
