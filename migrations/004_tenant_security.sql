@@ -6,9 +6,9 @@ alter table public.orchestration_events add column if not exists tenant_id text 
 
 alter table public.orchestration_agents drop constraint if exists orchestration_agents_pkey;
 alter table public.orchestration_agents add constraint orchestration_agents_pkey primary key(tenant_id,id);
+alter table public.orchestration_events drop constraint if exists orchestration_events_task_id_fkey;
 alter table public.orchestration_tasks drop constraint if exists orchestration_tasks_pkey;
 alter table public.orchestration_tasks add constraint orchestration_tasks_pkey primary key(tenant_id,id);
-alter table public.orchestration_events drop constraint if exists orchestration_events_task_id_fkey;
 alter table public.orchestration_events add constraint orchestration_events_tenant_task_fkey
  foreign key(tenant_id,task_id) references public.orchestration_tasks(tenant_id,id) on delete cascade;
 alter table public.orchestration_tasks drop constraint if exists orchestration_tasks_idempotency_key_key;
