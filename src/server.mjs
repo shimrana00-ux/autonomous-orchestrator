@@ -67,13 +67,44 @@ function send(res, status, payload) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(payload));
 }
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const MAX_BODY_BYTES = 256 * 1024;
 async function body(req) {
-  let raw = "";
+  const declared = Number(req.headers["content-length"] || 0);
+  if (declared > MAX_BODY_BYTES) throw new HttpError(413, "Request body exceeds 256 KB.");
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 1_000_000) throw new Error("Request body exceeds 1 MB.");
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, "Request body exceeds 256 KB.");
+    chunks.push(chunk);
   }
-  return raw ? JSON.parse(raw) : {};
+  if (!size) return {};
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("JSON body must be an object.");
+    return parsed;
+  } catch (error) {
+    throw new HttpError(400, error instanceof Error ? error.message : "Invalid JSON body.");
+  }
+}
+function requiredText(value, field, max = 240) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new HttpError(400, `${field} must be a non-empty string of at most ${max} characters.`);
+  }
+  return value.trim();
+}
+function validateTaskInput(input) {
+  requiredText(input.skill, "skill", 100);
+  if (input.id !== undefined) requiredText(input.id, "id", 120);
+  if (input.input !== undefined && (!input.input || typeof input.input !== "object" || Array.isArray(input.input))) {
+    throw new HttpError(400, "task input must be a JSON object.");
+  }
+  if (input.dependsOn !== undefined && (!Array.isArray(input.dependsOn) || input.dependsOn.length > 100 || input.dependsOn.some(id => typeof id !== "string" || !id.trim()))) {
+    throw new HttpError(400, "dependsOn must be an array of at most 100 non-empty task IDs.");
+  }
 }
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
@@ -89,6 +120,8 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method === "POST" && url.pathname === "/v1/memories") {
       const input = await body(req);
+      requiredText(input.brand, "brand", 120);
+      requiredText(input.title, "title", 240);
       const record = normalizeMemory({ ...input, id: input.id || randomUUID() });
       if (!record.embedding && embeddings) record.embedding = await embeddings.embed([record.title, record.summary, record.tags.join(" ")].join("\n"));
       if (!record.embedding) return send(res, 503, { error: "No embedding supplied and no embedding provider configured." });
@@ -97,8 +130,8 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/v1/memories/search") {
       const input = await body(req);
-      const query = String(input.query || "").trim();
-      if (!query || !input.brand) return send(res, 400, { error: "query and brand are required." });
+      const query = requiredText(input.query, "query", 4000);
+      requiredText(input.brand, "brand", 120);
       if (!embeddings) return send(res, 503, { error: "Configure OPENAI_API_KEY to generate query embeddings." });
       const vector = await embeddings.embed(query);
       const matches = await store.search({ embedding: vector, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
@@ -107,15 +140,19 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/v1/skills") return send(res, 200, { skills: registry.list() });
     if (req.method === "POST" && url.pathname === "/v1/agents") {
       const input = await body(req);
+      const role = requiredText(input.role, "role", 120);
+      const id = input.id ? requiredText(input.id, "id", 120) : randomUUID();
       const skills = Array.isArray(input.skills) ? input.skills : [];
+      if (skills.length > 50 || skills.some(name => typeof name !== "string" || !name.trim())) return send(res, 400, { error: "skills must contain at most 50 non-empty names." });
       const unknown = skills.filter(name => !registry.get(name));
       if (unknown.length) return send(res, 400, { error: "Unknown skills.", unknown });
-      orchestrator.registerAgent({ id: input.id || randomUUID(), role: input.role, skills });
+      orchestrator.registerAgent({ id, role, skills });
       return send(res, 201, { agents: orchestrator.agents() });
     }
     if (req.method === "GET" && url.pathname === "/v1/agents") return send(res, 200, { agents: orchestrator.agents() });
     if (req.method === "POST" && url.pathname === "/v1/tasks") {
       const input = await body(req);
+      validateTaskInput(input);
       return send(res, 202, { task: orchestrator.enqueue(input) });
     }
     if (req.method === "GET" && url.pathname === "/v1/tasks") return send(res, 200, { tasks: orchestrator.tasks() });
@@ -129,7 +166,7 @@ const server = createServer(async (req, res) => {
     return send(res, 404, { error: "Route not found." });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return send(res, 400, { error: message });
+    return send(res, error instanceof HttpError ? error.status : 400, { error: message });
   }
 });
 server.listen(port, () => process.stdout.write(`Super Intelligence listening on :${port}\n`));
