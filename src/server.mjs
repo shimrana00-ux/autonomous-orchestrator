@@ -212,7 +212,7 @@ const server = createServer(async (req, res) => {
       const query = requiredText(input.query, "query", 4000);
       requiredText(input.brand, "brand", 120);
       if (!embeddings) return send(res, 503, { error: "Configure OPENAI_API_KEY to generate query embeddings." });
-      const vector = await embeddings.embed(query,{traceId:req.trace.traceId,traceParentSpanId:req.trace.spanId});
+      const vector = await embeddings.embed(query,{traceId:req.trace.traceId,parentSpanId:req.trace.spanId});
       const matches = await store.search({ embedding: vector, tenantId:req.tenantId, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
       return send(res, 200, { matches: matches.map(m => ({ ...m, decision: similarityDecision(Number(m.similarity)) })) });
     }
