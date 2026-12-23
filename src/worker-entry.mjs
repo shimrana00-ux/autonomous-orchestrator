@@ -3,6 +3,7 @@ import { SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 import { WorkerRuntime } from "./worker.mjs";
 import { buildWorkerPool } from "./worker-pool.mjs";
+import { OtlpMetricsExporter, WorkerFleetObservability } from "./observability.mjs";
 
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required to run a durable worker.");
@@ -66,6 +67,9 @@ registry.register("reasoning.synthesize", {
   }
 });
 
+const workerTelemetry = new WorkerFleetObservability();
+const telemetryExporter = new OtlpMetricsExporter({serviceName:"eleanor-ridge-worker"});
+telemetryExporter.start(workerTelemetry);
 const poolSize = Number(process.env.WORKER_CONCURRENCY || 1);
 const baseWorkerId = `${process.env.WORKER_ID || "worker"}-${randomUUID().slice(0, 8)}`;
 const workers = buildWorkerPool({
@@ -77,7 +81,8 @@ const workers = buildWorkerPool({
     pollIntervalMs: Number(process.env.WORKER_POLL_INTERVAL_MS || 1500),
     heartbeatIntervalMs: Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS || 15000),
     circuitFailureThreshold: Number(process.env.WORKER_CIRCUIT_FAILURE_THRESHOLD || 5),
-    circuitResetTimeoutMs: Number(process.env.WORKER_CIRCUIT_RESET_MS || 30000)
+    circuitResetTimeoutMs: Number(process.env.WORKER_CIRCUIT_RESET_MS || 30000),
+    telemetry: workerTelemetry
   })
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
@@ -87,4 +92,5 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
   });
 }
 process.stdout.write(`Starting ${workers.length} worker slot(s) for tenant ${tenantId}.\\n`);
-await Promise.all(workers.map(worker => worker.start()));
+try { await Promise.all(workers.map(worker => worker.start())); }
+finally { await telemetryExporter.shutdown(workerTelemetry); }
