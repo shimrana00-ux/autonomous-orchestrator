@@ -31,7 +31,7 @@ SIGTERM/SIGINT stops new claims and lets the current handler finish. Handlers ar
 
 The migration declares `vector(1536)`. Configure the embedding provider to emit exactly 1,536 dimensions. A model or provider that returns a different dimension is incompatible until the migration and index are updated together.
 
-Apply migrations `001_pgvector.sql`, `002_orchestration_state.sql`, `003_normalized_queue.sql`, and `004_tenant_security.sql` through a controlled database migration process. Restrict the service-role credential to the server runtime and rotate it if exposed. Back up the database and test restoration before relying on it for valuable content history.
+Apply migrations `001_pgvector.sql` through `008_distributed_circuit_breakers.sql` in order through a controlled database migration process. Restrict the service-role credential to the server runtime and rotate it if exposed. Back up the database and test restoration before relying on it for valuable content history.
 
 ## Health and telemetry
 
