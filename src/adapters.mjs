@@ -2,7 +2,7 @@ import { childTraceparent } from "./observability.mjs";
 export class OpenAICompatibleEmbeddings {
   constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.EMBEDDING_MODEL || "text-embedding-3-small", baseUrl = process.env.EMBEDDING_BASE_URL || "https://api.openai.com/v1", fetchImpl=fetch, tracer=null } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for semantic embeddings.");
-    this.apiKey=apiKey;this.model=model;this.baseUrl=baseUrl.replace(/\\/$/,"");this.fetch=fetchImpl;this.tracer=tracer;
+    this.apiKey=apiKey;this.model=model;this.baseUrl=(baseUrl.endsWith("/")?baseUrl.slice(0,-1):baseUrl);this.fetch=fetchImpl;this.tracer=tracer;
   }
   async embed(text,{traceId=null,parentSpanId=null}={}) {
     const span=this.tracer?.startSpan({traceId,parentSpanId,name:"openai.embeddings",kind:3,attributes:{"server.address":new URL(this.baseUrl).host,"http.request.method":"POST","gen_ai.operation.name":"embeddings","gen_ai.request.model":this.model}});
@@ -41,7 +41,7 @@ export class SupabaseMemoryAdapter {
 export class OpenAICompatibleChat {
   constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.CHAT_MODEL || "gpt-4.1-mini", baseUrl = process.env.CHAT_BASE_URL || "https://api.openai.com/v1", fetchImpl=fetch, tracer=null } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for model reasoning.");
-    this.apiKey=apiKey;this.model=model;this.baseUrl=baseUrl.replace(/\\/$/,"");this.fetch=fetchImpl;this.tracer=tracer;
+    this.apiKey=apiKey;this.model=model;this.baseUrl=(baseUrl.endsWith("/")?baseUrl.slice(0,-1):baseUrl);this.fetch=fetchImpl;this.tracer=tracer;
   }
   async complete({system,user,temperature=0.2,maxTokens=1200,traceId=null,parentSpanId=null}) {
     const span=this.tracer?.startSpan({traceId,parentSpanId,name:"openai.chat.completions",kind:3,attributes:{"server.address":new URL(this.baseUrl).host,"http.request.method":"POST","gen_ai.operation.name":"chat","gen_ai.request.model":this.model}});
