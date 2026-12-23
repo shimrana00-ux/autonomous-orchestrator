@@ -30,4 +30,8 @@ test("HTTP API authenticates agents and executes a registered memory skill", asy
   assert.equal(result.tasks[0].status, "completed");
   const invalid = await fetch(base + "/v1/memories", { method:"POST", headers, body:JSON.stringify({ brand:"Eleanor Ridge", title:"Unconfirmed video", embedding:[1,0], status:"published" }) });
   assert.equal(invalid.status, 400);
+  const badTask = await fetch(base + "/v1/tasks", { method:"POST", headers, body:JSON.stringify({ skill:"memory.write", input:[] }) });
+  assert.equal(badTask.status, 400);
+  const oversized = await fetch(base + "/v1/tasks", { method:"POST", headers, body:JSON.stringify({ skill:"memory.write", input:{ payload:"x".repeat(270000) } }) });
+  assert.equal(oversized.status, 413);
 });
