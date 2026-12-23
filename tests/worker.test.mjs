@@ -165,3 +165,19 @@ test("worker reports provider failures and successful recovery to shared breaker
   assert.equal(events[1][0],"success");
   assert.equal(events[1][1].probeToken,"probe-token");
 });
+
+test("worker defers a circuit-blocked claim without consuming an execution attempt", async () => {
+  let deferred, failCalls=0;
+  const queue={
+    claimTask:async()=>({id:"defer-task",skill:"test.echo",input:{},lease_token:"defer-lease"}),
+    acquireCircuitPermit:async()=>({allowed:false,state:"open",retry_at:new Date(Date.now()+12000).toISOString()}),
+    deferTaskForCircuit:async input=>{deferred=input;return {status:"queued"};},
+    failTask:async()=>{failCalls++;return {};}
+  };
+  const worker=new WorkerRuntime({queue,registry:registry(async()=>assert.fail("handler must not execute")),workerId:"worker-defer",logger:{error(){},warn(){}}});
+  const result=await worker.runOnce();
+  assert.equal(result.outcome,"circuit-open");
+  assert.equal(failCalls,0);
+  assert.equal(deferred.taskId,"defer-task");
+  assert.ok(deferred.retryAfterSeconds>=1&&deferred.retryAfterSeconds<=13);
+});
