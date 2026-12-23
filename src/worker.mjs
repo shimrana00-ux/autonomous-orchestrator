@@ -18,22 +18,35 @@ export class WorkerRuntime {
   const task=await this.queue.claimTask({workerId:this.workerId,leaseSeconds:this.leaseSeconds,tenantId:this.tenantId});if(!task)return {claimed:false};
   const leaseToken=task.lease_token;if(!leaseToken)throw new Error("Claimed task did not include a lease token.");this.currentTask={id:task.id,leaseToken};await this.heartbeat("busy");
   const skill=this.registry.get(task.skill);const breaker=this.circuitFor(task.skill);
-  if(!skill||!breaker.canExecute()){
-   const error=!skill?new Error(`Worker does not have registered skill: ${task.skill}`):new CircuitOpenError(task.skill,breaker.retryAt);
+  let probeToken=null,distributedPermit=null,coordinationError=null;
+  if(skill&&typeof this.queue.acquireCircuitPermit==="function"){
+   try{
+    distributedPermit=await this.queue.acquireCircuitPermit({skill:task.skill,workerId:this.workerId,tenantId:this.tenantId,failureThreshold:this.circuitFailureThreshold,resetTimeoutMs:this.circuitResetTimeoutMs,probeLeaseSeconds:Math.max(30,Math.min(900,this.leaseSeconds*2))});
+    probeToken=distributedPermit?.probe_token??null;
+   }catch(error){coordinationError=error;this.logger.error?.("Distributed circuit coordination unavailable; refusing provider execution",{skill:task.skill,error:error.message});}
+  }
+  const permitted=skill&&(typeof this.queue.acquireCircuitPermit==="function"?!coordinationError&&distributedPermit?.allowed===true:breaker.canExecute());
+  if(!skill||!permitted){
+   const retryAt=distributedPermit?.retry_at?new Date(distributedPermit.retry_at).getTime():breaker.retryAt;
+   const error=!skill?new Error(`Worker does not have registered skill: ${task.skill}`):coordinationError||new CircuitOpenError(task.skill,retryAt);
    const settled=await this.queue.failTask({taskId:task.id,workerId:this.workerId,leaseToken,tenantId:this.tenantId,error:error.message,failureClass:skill?"circuit_open":"unsupported_skill"});
-   this.currentTask=null;this.lastTaskId=task.id;this.lastTaskOutcome=skill?"circuit-open":"unsupported-skill";await this.heartbeat(this.stopping?"draining":"online");
-   if(skill)this.logger.warn?.("Skill circuit breaker is open",{skill:task.skill,retryAt:breaker.retryAt});
+   this.currentTask=null;this.lastTaskId=task.id;this.lastTaskOutcome=skill?(coordinationError?"circuit-coordination-unavailable":"circuit-open"):"unsupported-skill";await this.heartbeat(this.stopping?"draining":"online");
+   if(skill)this.logger.warn?.("Skill execution deferred by shared circuit breaker",{skill:task.skill,state:distributedPermit?.state??"unavailable",retryAt});
    return {claimed:true,settled:Boolean(settled),taskId:task.id,outcome:this.lastTaskOutcome};
   }
   let leaseLost=false,renewBusy=false;const timer=setInterval(async()=>{if(renewBusy||leaseLost)return;renewBusy=true;try{if(!await this.queue.renewTask({taskId:task.id,workerId:this.workerId,leaseToken,leaseSeconds:this.leaseSeconds,tenantId:this.tenantId}))leaseLost=true;}catch(error){leaseLost=true;this.logger.error?.("Worker lease renewal failed",{taskId:task.id,error:error.message});}finally{renewBusy=false;}},Math.max(5000,Math.floor(this.leaseSeconds*1000/3)));timer.unref?.();
   try{
    const result=await skill.handler(task.input??{});if(leaseLost)return {claimed:true,settled:false,taskId:task.id,outcome:"lease-lost"};
-   const settled=await this.queue.completeTask({taskId:task.id,workerId:this.workerId,leaseToken,tenantId:this.tenantId,result});if(settled)breaker.recordSuccess();this.lastTaskOutcome=settled?"completed":"lease-lost";return {claimed:true,settled:Boolean(settled),taskId:task.id,outcome:this.lastTaskOutcome};
+   const settled=await this.queue.completeTask({taskId:task.id,workerId:this.workerId,leaseToken,tenantId:this.tenantId,result});if(settled){if(typeof this.queue.recordCircuitSuccess==="function")await this.queue.recordCircuitSuccess({skill:task.skill,probeToken,tenantId:this.tenantId});else breaker.recordSuccess();}this.lastTaskOutcome=settled?"completed":"lease-lost";return {claimed:true,settled:Boolean(settled),taskId:task.id,outcome:this.lastTaskOutcome};
   }catch(error){
-   if(leaseLost)return {claimed:true,settled:false,taskId:task.id,outcome:"lease-lost"};breaker.recordFailure();
+   if(leaseLost)return {claimed:true,settled:false,taskId:task.id,outcome:"lease-lost"};
+   if(typeof this.queue.recordCircuitFailure==="function"){
+    try{await this.queue.recordCircuitFailure({skill:task.skill,probeToken,failureThreshold:this.circuitFailureThreshold,resetTimeoutMs:this.circuitResetTimeoutMs,tenantId:this.tenantId});}
+    catch(circuitError){this.logger.error?.("Failed to persist distributed circuit failure",{skill:task.skill,error:circuitError.message});}
+   }else breaker.recordFailure();
    const failureClass=error?.retryable===false?"permanent":"execution";
    const settled=await this.queue.failTask({taskId:task.id,workerId:this.workerId,leaseToken,tenantId:this.tenantId,error:error instanceof Error?error.message:String(error),failureClass});
-   this.lastTaskOutcome=settled?"failed":"lease-lost";if(breaker.snapshot().state==="open")this.logger.error?.("Skill circuit breaker opened",{skill:task.skill,...breaker.snapshot()});
+   this.lastTaskOutcome=settled?"failed":"lease-lost";if((typeof this.queue.acquireCircuitPermit==="function"&&probeToken)||breaker.snapshot().state==="open")this.logger.error?.("Skill circuit breaker failure recorded",{skill:task.skill,...breaker.snapshot()});
    return {claimed:true,settled:Boolean(settled),taskId:task.id,outcome:this.lastTaskOutcome};
   }finally{clearInterval(timer);this.currentTask=null;this.lastTaskId=task.id;if(leaseLost)this.lastTaskOutcome="lease-lost";await this.heartbeat(this.stopping?"draining":"online");}
  }
