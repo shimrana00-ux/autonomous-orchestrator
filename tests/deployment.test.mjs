@@ -20,7 +20,8 @@ test("Supabase release bundle mirrors all ten ordered root migrations",async()=>
    "20261223000200_006_self_healing_queue.sql",
    "20261223000300_007_dead_letter_replay.sql",
    "20261223000400_008_distributed_circuit_breakers.sql",
-   "20261223000500_009_distributed_trace_context.sql",\n   "20261223000600_010_trace_parent_span.sql"
+   "20261223000500_009_distributed_trace_context.sql",
+   "20261223000600_010_trace_parent_span.sql"
   ]);
   const sources=["001_pgvector.sql","002_orchestration_state.sql","003_normalized_queue.sql","004_tenant_security.sql","005_worker_observability.sql","006_self_healing_queue.sql","007_dead_letter_replay.sql","008_distributed_circuit_breakers.sql","009_distributed_trace_context.sql","010_trace_parent_span.sql"];
   for(let i=0;i<files.length;i++){
