@@ -111,3 +111,19 @@ This repository provides an execution foundation, not a self-modifying unrestric
 ## License
 
 MIT.
+
+
+## External observability stack
+
+The API supports per-replica OTLP/HTTP metrics export. Each API process reports a unique instance ID, request/error counters, route-level latency histograms, and rolling SLO samples to the OpenTelemetry Collector. Prometheus aggregates those series across replicas and persists 30 days of metrics; Grafana ships with a provisioned Eleanor Ridge dashboard and alert-state timeline.
+
+Start the monitoring stack with Docker Compose:
+
+```bash
+export GF_SECURITY_ADMIN_PASSWORD='use-a-long-unique-secret'
+docker compose -f docker-compose.observability.yml up -d
+```
+
+Configure the API with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` when it runs on the same host. Containers on the Compose network use `http://otel-collector:4318`. Remote services must use private networking or a TLS-protected collector endpoint; never expose the unauthenticated receiver publicly. Monitoring interfaces bind to localhost by default.
+
+See [Operations and deployment](docs/OPERATIONS.md#external-telemetry-opentelemetry-prometheus-grafana-and-alert-history) for service ports, secret configuration, alert routing, retention, backups, and production limitations. Validate the stack with `bash scripts/test-observability-stack.sh`.
