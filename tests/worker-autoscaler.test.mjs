@@ -43,14 +43,14 @@ test("autoscaler validates bounds and measurements", () => {
 test("dynamic pool scales up with unique IDs and drains excess workers", async () => {
   const started = [];
   const stopped = [];
-  let release;
+  const releases = new Map();
   const pool = new DynamicWorkerPool({
     size: 1,
     maxSize: 3,
     workerId: "test-worker",
     createWorker: id => ({
-      start: async () => { started.push(id); await new Promise(resolve => { release = resolve; }); },
-      stop: () => stopped.push(id)
+      start: async () => { started.push(id); await new Promise(resolve => { releases.set(id, resolve); }); },
+      stop: () => { stopped.push(id); releases.get(id)?.(); }
     })
   });
   await new Promise(resolve => setImmediate(resolve));
@@ -60,7 +60,7 @@ test("dynamic pool scales up with unique IDs and drains excess workers", async (
   assert.equal(new Set(started).size, 3);
   pool.scaleTo(1);
   assert.equal(stopped.length, 2);
-  release();
+  await new Promise(resolve => setImmediate(resolve));
   await pool.stopAll();
   assert.equal(pool.size, 0);
 });
