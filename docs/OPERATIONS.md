@@ -33,7 +33,8 @@ Apply migrations `001_pgvector.sql`, `002_orchestration_state.sql`, `003_normali
 
 - `GET /health` is an unauthenticated liveness-style endpoint and reports configured adapters and skill names.
 - `GET /v1/metrics` requires `metrics:read` and reports tenant-scoped agent/task counts, status totals, active execution, skills, and storage modes.
-- `GET /v1/events` requires `audit:read` and returns tenant-filtered queue history.\n- `GET /v1/security/audit` requires `audit:read` and returns tenant-filtered security access/authorization events.
+- `GET /v1/events` requires `audit:read` and returns tenant-filtered queue history.
+- `GET /v1/security/audit` requires `audit:read` and returns tenant-filtered security access/authorization events.
 
 The API uses scoped tenant credentials, constant-time token digest comparison, per-tenant/IP request budgets, secure response headers, and a tenant-filtered audit log. Supabase mode persists audit events in `security_audit_events`; ephemeral mode retains a bounded in-process audit buffer. The built-in rate limiter is process-local, so horizontally scaled deployments must also enforce shared limits at an API gateway or distributed limiter. These endpoints are not a substitute for external uptime monitoring, log retention, alerting, or durable metrics. Avoid exposing the authenticated routes directly to browsers or untrusted networks.
 
