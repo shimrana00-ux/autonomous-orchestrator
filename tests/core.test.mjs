@@ -52,3 +52,20 @@ test("tasks without a capable agent are blocked instead of looping forever", asy
   const result = await engine.run();
   assert.equal(result.tasks[0].status, "blocked");
 });
+
+test("retryable task failures retry once and then complete", async () => {
+  const registry = new SkillRegistry();
+  let calls = 0;
+  registry.register("flaky", { handler: async () => {
+    calls++;
+    if (calls === 1) throw new Error("temporary");
+    return "recovered";
+  }});
+  const engine = new AgentOrchestrator({ registry, maxAttempts: 2 });
+  engine.registerAgent({ id:"resilient", role:"Retry worker", skills:["flaky"] });
+  engine.enqueue({ id:"retry", skill:"flaky" });
+  const result = await engine.run();
+  assert.equal(calls, 2);
+  assert.equal(result.tasks[0].status, "completed");
+  assert.equal(result.tasks[0].attempts, 2);
+});
