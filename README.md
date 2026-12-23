@@ -35,8 +35,8 @@ curl http://localhost:8787/health
 Configure the service before production use:
 
 - `SUPER_INTELLIGENCE_API_KEY`: required in production.
-- `OPENAI_API_KEY`: enables query and write embeddings.
-- `EMBEDDING_MODEL`: defaults to `text-embedding-3-small`.
+- `OPENAI_API_KEY`: enables query/write embeddings and model reasoning skills.
+- `EMBEDDING_MODEL`: defaults to `text-embedding-3-small`.\n- `CHAT_MODEL`: defaults to `gpt-4.1-mini`.
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: enables persistent pgvector storage.
 - `PORT`: defaults to 8787.
 
@@ -46,7 +46,7 @@ Apply `migrations/001_pgvector.sql` to a Supabase project before enabling persis
 
 - `GET /health` — service status and active storage mode.
 - `POST /v1/memories` — upsert a memory with an embedding or configured embedding provider.
-- `POST /v1/memories/search` — semantic search by query and brand.
+- `POST /v1/memories/search` — semantic search by query and brand.\n- `GET /v1/skills` — list built-in skills.\n- `POST /v1/agents`, `GET /v1/agents` — register and inspect capability-scoped workers.\n- `POST /v1/tasks`, `GET /v1/tasks`, `POST /v1/tasks/run` — enqueue, inspect, and execute dependency-aware tasks.\n- `GET /v1/events` — inspect the execution event log.
 
 Authenticated endpoints require `Authorization: Bearer <SUPER_INTELLIGENCE_API_KEY>`. In-memory mode is for local development and loses records on restart. Production should use Supabase and keep the service-role key server-side only.
 
