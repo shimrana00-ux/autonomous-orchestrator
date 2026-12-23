@@ -26,7 +26,7 @@ fi
 "${PSQL[@]}" -v task_a="$task_a" -v task_b="$task_b" <<'SQL'
 select set_config('test.task_a', :'task_a', false);
 select set_config('test.task_b', :'task_b', false);
-do $
+do $worker_test$
 declare a public.orchestration_tasks; b public.orchestration_tasks; settled public.orchestration_tasks;
 begin
   select * into a from public.orchestration_tasks where id = current_setting('test.task_a');
@@ -43,6 +43,6 @@ begin
   update public.orchestration_tasks set lease_expires_at=now()-interval '1 second' where id=b.id;
   select * into settled from public.claim_orchestration_task(b.lease_owner,30);
   if settled.id <> b.id or settled.attempts <> b.attempts+1 then raise exception 'expired lease was not safely reclaimed'; end if;
-end $$;
+end $worker_test$;
 SQL
 echo "PostgreSQL integration passed: migrations, enqueue event, idempotency constraint, concurrent SKIP LOCKED claims, lease renewal, completion fencing, and expired-lease recovery."
