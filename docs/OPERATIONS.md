@@ -152,3 +152,45 @@ The GitHub CI suite validates the Blueprint's YAML syntax, API/worker topology, 
 - External research/source retrieval and publishing integrations are not connected.
 - No production readiness claim should be made until these items are addressed and tested for the intended deployment.
 \n## Dead-letter operations\n\nThe authenticated `GET /v1/ops/dead-letters` endpoint lists only the caller tenant's retained failures. It supports bounded `limit` (1–200), `offset`, and exact `skill` / `failureClass` filters. The response intentionally omits stored task input; inspect a specific record through the service-side data tooling only when required and authorized. `POST /v1/ops/dead-letters/{id}/replay` accepts `{ "requestedBy": "operator-id" }` and creates a new queued task from the retained skill and input. It never mutates or deletes the original failed task or dead-letter record. Each replay creates a fresh task ID and idempotency key and emits `task.dead_letter_replayed`; the API also records an audit event. Grant `deadletters:read` for inspection and `deadletters:replay` separately for replay. Treat replay as an operational action: verify provider health and payload safety before invoking it.\n
+
+## External telemetry: OpenTelemetry, Prometheus, Grafana, and alert history
+
+The API can push cumulative OTLP/HTTP JSON metrics from every running API process to an OpenTelemetry Collector. Every process has a unique `service.instance.id`, so Prometheus retains distinct time series for each replica instead of scraping a load-balanced API URL and accidentally observing only one instance. The exporter sends request/error counters, per-route latency histograms, rolling SLO sample counts, and configured SLO targets every 15 seconds by default. It flushes once at startup and attempts a final flush during graceful shutdown. Export is disabled when no collector endpoint is configured; an unavailable collector is logged and does not block API responses.
+
+### Start the persistent monitoring stack
+
+Requires Docker Engine with the Compose plugin. Set a strong Grafana administrator password in the shell or secret manager, then start the stack:
+
+```bash
+export GF_SECURITY_ADMIN_PASSWORD='use-a-long-unique-secret'
+docker compose -f docker-compose.observability.yml up -d
+```
+
+The stack contains:
+- OpenTelemetry Collector: OTLP/gRPC on localhost port 4317 and OTLP/HTTP on localhost port 4318; Prometheus exporter on the private Compose network at port 9464.
+- Prometheus: scrapes the Collector every 15 seconds and stores 30 days of metrics in the persistent `prometheus-data` volume.
+- Alertmanager: retains alert state and silences in the persistent `alertmanager-data` volume for up to 120 hours.
+- Grafana: provisioned Prometheus and Alertmanager data sources plus the Eleanor Ridge Enterprise Observability dashboard; its database and dashboard state use the persistent `grafana-data` volume.
+
+The web interfaces bind to loopback only by default: Grafana `http://127.0.0.1:3000`, Prometheus `http://127.0.0.1:9090`, and Alertmanager `http://127.0.0.1:9093`. The OTLP receiver also binds to loopback on the host. Do not publish these ports directly to the public internet; use a private network, VPN, or authenticated reverse proxy for remote administration.
+
+### Connect each API replica
+
+For an API process running directly on the same host as Compose:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+OTEL_METRIC_EXPORT_INTERVAL_MS=15000
+```
+
+For an API container attached to the Compose network, use `http://otel-collector:4318` instead. A remote hosting service must use a collector endpoint reachable through private networking or a TLS-protected endpoint; never expose an unauthenticated OTLP receiver publicly. Optional collector authentication headers belong in `OTEL_EXPORTER_OTLP_HEADERS` as a comma-separated list of key/value pairs, stored only in the host's secret manager. `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` can override the general endpoint and may include the full `/v1/metrics` path.
+
+The API health response and authenticated metrics response expose exporter enabled state, instance ID, last successful export, and failure count. Check Prometheus `/targets` for the Collector scrape target and Grafana's provisioned dashboard for per-instance throughput, aggregated availability, 5xx rate, p50/p95 latency, active alerts, and the Prometheus alert-state timeline.
+
+### Alert retention and notification routing
+
+Prometheus evaluates the included Collector availability, server-error-rate, and availability-SLO rules. The `ALERTS` time series are retained with the Prometheus TSDB for 30 days and displayed in the Grafana alert-state timeline. Alertmanager state and silences persist for 120 hours. The default Alertmanager receiver is intentionally dashboard-only; configure an authenticated receiver in `observability/alertmanager.yml` before expecting external paging or webhook delivery. The API's existing optional `ALERT_WEBHOOK_URL` remains a separate best-effort SLO notification path and has process-local rate limiting.
+
+### Operational boundaries
+
+Prometheus retention is durable across container restarts because its TSDB uses a named volume, but it is not a backup. Back up the Docker volumes and protect Grafana/Prometheus/Alertmanager administration endpoints. The Collector and monitoring services are not automatically provisioned on Render by this repository change: configure a reachable collector endpoint in the Render API service's `OTEL_EXPORTER_OTLP_ENDPOINT` and secret headers as needed, or run the included Compose stack on infrastructure that can reach the API. GitHub Actions validates the configurations and OTLP payload behavior; it does not create a live monitoring server or provision production credentials.
