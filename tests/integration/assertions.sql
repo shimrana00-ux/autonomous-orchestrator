@@ -104,3 +104,17 @@ begin
  if not exists(select 1 from public.orchestration_dead_letters where tenant_id='eleanor-ridge' and task_id=claimed.id and attempts=2 and failure_class='execution') then raise exception 'terminal task was not retained in tenant dead-letter table'; end if;
  if not exists(select 1 from public.orchestration_events where tenant_id='eleanor-ridge' and task_id=claimed.id and event_type='task.dead_lettered') then raise exception 'dead-letter event was not recorded'; end if;
 end $self_healing_test$;
+
+-- Explicitly permanent failures bypass retries and are dead-lettered immediately.
+insert into public.orchestration_tasks(id,tenant_id,skill,input,priority,max_attempts,idempotency_key)
+values('integration-permanent-task','eleanor-ridge','integration.echo','{"case":"permanent"}',1000,5,'integration-permanent-key')
+on conflict(tenant_id,id) do nothing;
+do $permanent_failure_test$
+declare claimed public.orchestration_tasks; failed public.orchestration_tasks;
+begin
+ select * into claimed from public.claim_orchestration_task_for_tenant('eleanor-ridge','integration-worker-a',30);
+ if claimed.id <> 'integration-permanent-task' then raise exception 'permanent failure test task was not claimed'; end if;
+ select * into failed from public.fail_orchestration_task_for_tenant('eleanor-ridge',claimed.id,'integration-worker-a',claimed.lease_token,'invalid task input','permanent');
+ if failed.status <> 'failed' or failed.retry_at is not null or failed.dead_lettered_at is null then raise exception 'permanent failure was incorrectly retried'; end if;
+ if not exists(select 1 from public.orchestration_dead_letters where tenant_id='eleanor-ridge' and task_id=claimed.id and failure_class='permanent') then raise exception 'permanent failure was not dead-lettered'; end if;
+end $permanent_failure_test$;
