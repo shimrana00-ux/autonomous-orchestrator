@@ -245,6 +245,19 @@ const server = createServer(async (req, res) => {
       finally { activeRun = null; }
     }
     if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: queueStore ? await queueStore.listEvents({limit:200,tenantId:req.tenantId}) : orchestrator.events(200) });
+    if (req.method === "GET" && url.pathname === "/v1/ops/workers") {
+      if (!queueStore) return send(res, 503, { error:"Configure Supabase for durable worker observability." });
+      const staleAfterSeconds = Math.max(15, Math.min(3600, Number(process.env.WORKER_STALE_SECONDS || 60)));
+      const now = Date.now();
+      const workers = await queueStore.listWorkerHeartbeats({ tenantId:req.tenantId, limit:200 });
+      const enriched = workers.map(worker => {
+        const lastSeenMs = Date.parse(worker.last_seen_at);
+        const ageSeconds = Number.isFinite(lastSeenMs) ? Math.max(0, Math.floor((now-lastSeenMs)/1000)) : null;
+        const stale = ageSeconds === null || ageSeconds > staleAfterSeconds;
+        return { ...worker, heartbeatAgeSeconds:ageSeconds, health:stale ? "stale" : (worker.status === "draining" ? "draining" : worker.status === "busy" ? "busy" : "online") };
+      });
+      return send(res, 200, { generatedAt:new Date(now).toISOString(), tenantId:req.tenantId, staleAfterSeconds, summary:{ total:enriched.length, online:enriched.filter(w=>w.health==="online").length, busy:enriched.filter(w=>w.health==="busy").length, draining:enriched.filter(w=>w.health==="draining").length, stale:enriched.filter(w=>w.health==="stale").length }, workers:enriched });
+    }
     if (req.method === "GET" && url.pathname === "/v1/metrics") {
       const tasks = queueStore ? await queueStore.listTasks({limit:1000,tenantId:req.tenantId}) : orchestrator.tasks();
       const taskCounts = Object.fromEntries(["queued", "running", "completed", "failed", "blocked"].map(status => [status, tasks.filter(task => task.status === status).length]));
@@ -257,7 +270,7 @@ const server = createServer(async (req, res) => {
         orchestrationStorage: queueStore ? "supabase-normalized-lease-queue" : (orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory"),
         activeRun: Boolean(activeRun),
         agents: { total: agents.length, active: activeAgents },
-        tasks: { total: tasks.length, byStatus: taskCounts },
+        tasks: { total: tasks.length, byStatus: taskCounts, oldestQueuedAt:oldestQueued ? new Date(oldestQueued).toISOString() : null, oldestQueuedAgeSeconds:oldestQueued ? Math.max(0,Math.floor((Date.now()-oldestQueued)/1000)) : 0 },
         skills: { total: registry.list().length, names: registry.list().map(skill => skill.name) }
       });
     }
