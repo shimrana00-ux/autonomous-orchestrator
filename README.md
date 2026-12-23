@@ -135,3 +135,8 @@ Durable worker processes can export OTLP/HTTP metrics to the same collector as t
 
 
 The provisioned Grafana overview includes worker-fleet drilldowns by replica and skill: in-flight slots, task throughput/outcomes, queue-wait and execution p95, heartbeat health, lease failures, provider circuit denials, and skill-level throughput. See [Worker-fleet Grafana dashboard](docs/OPERATIONS.md#worker-fleet-grafana-dashboard).
+
+
+## Distributed tracing
+
+The API, asynchronous worker tasks, and OpenAI-compatible provider calls emit W3C-correlated OTLP spans. Task enqueue persists the API parent span so a worker execution remains in the same distributed trace after queue handoff. Configure `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) to enable trace export; without it, tracing export is disabled and request/task processing continues normally. The observability Compose stack includes Grafana Tempo with persistent seven-day trace storage and a provisioned Grafana trace explorer. See [Distributed tracing with OpenTelemetry and Tempo](docs/OPERATIONS.md#distributed-tracing-with-opentelemetry-and-tempo).
