@@ -68,7 +68,7 @@ begin
  update public.orchestration_circuit_breakers set state='closed',consecutive_failures=0,opened_at=null,
   probe_token=null,probe_owner=null,probe_expires_at=null,last_success_at=clock_timestamp(),updated_at=clock_timestamp()
  where tenant_id=p_tenant_id and skill=p_skill
-  and (state<>'half-open' or (p_probe_token is not null and probe_token=p_probe_token));
+  and (state='closed' or (state='half-open' and p_probe_token is not null and probe_token=p_probe_token));
  return found;
 end; $$;
 
