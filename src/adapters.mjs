@@ -113,7 +113,7 @@ export class SupabaseQueueAdapter {
   }
   async #rpc(name,args){return this.#request(`rpc/${name}`,{method:"POST",body:JSON.stringify(args)});}
   async registerAgent({id,role,skills,tenantId=this.tenantId}){
-    const rows=await this.#request(`orchestration_agents?on_conflict=id&tenant_id=eq.${encodeURIComponent(tenantId)}`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,role,skills,status:"active",updated_at:new Date().toISOString()})});
+    const rows=await this.#request(`orchestration_agents?on_conflict=tenant_id,id&tenant_id=eq.${encodeURIComponent(tenantId)}`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,role,skills,status:"active",updated_at:new Date().toISOString()})});
     return rows?.[0]??null;
   }
   async listAgents({tenantId=this.tenantId}={}){return this.#request(`orchestration_agents?tenant_id=eq.${encodeURIComponent(tenantId)}&select=id,tenant_id,role,skills,status,created_at,updated_at&order=created_at.asc`);}
