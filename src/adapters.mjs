@@ -36,3 +36,31 @@ export class SupabaseMemoryAdapter {
     return this.#request("rpc/search_content_memory", { method: "POST", body: JSON.stringify({ query_embedding: embedding, filter_brand: brand, filter_pillar: pillar ?? null, since_at: since ?? null, match_count: limit }) });
   }
 }
+
+
+export class OpenAICompatibleChat {
+  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.CHAT_MODEL || "gpt-4.1-mini", baseUrl = process.env.CHAT_BASE_URL || "https://api.openai.com/v1" } = {}) {
+    if (!apiKey) throw new Error("OPENAI_API_KEY is required for model reasoning.");
+    this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, "");
+  }
+  async complete({ system, user, temperature = 0.2, maxTokens = 1200 }) {
+    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: this.model,
+        temperature,
+        max_tokens: maxTokens,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user }
+        ]
+      })
+    });
+    if (!response.ok) throw new Error(`Chat provider returned ${response.status}: ${(await response.text()).slice(0,300)}`);
+    const body = await response.json();
+    const text = body.choices?.[0]?.message?.content;
+    if (typeof text !== "string" || !text.trim()) throw new Error("Chat provider returned an empty completion.");
+    return { text, model: body.model || this.model, usage: body.usage ?? null };
+  }
+}
