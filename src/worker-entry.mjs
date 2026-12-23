@@ -62,7 +62,7 @@ registry.register("reasoning.synthesize", {
 });
 
 const poolSize = Number(process.env.WORKER_CONCURRENCY || 1);
-const baseWorkerId = process.env.WORKER_ID || `worker-${randomUUID()}`;
+const baseWorkerId = `${process.env.WORKER_ID || "worker"}-${randomUUID().slice(0, 8)}`;
 const workers = buildWorkerPool({
   size: poolSize,
   workerId: baseWorkerId,
