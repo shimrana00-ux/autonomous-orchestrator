@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SupabaseOrchestrationAdapter } from "../src/adapters.mjs";
+import { SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "../src/adapters.mjs";
 
 test("Supabase orchestration adapter loads and saves the versioned snapshot", async () => {
   const calls = [];
@@ -31,4 +31,16 @@ test("Supabase orchestration adapter surfaces storage failures", async () => {
     fetchImpl: async () => new Response("database unavailable", { status:503 })
   });
   await assert.rejects(() => adapter.load(), /returned 503/);
+});
+
+test("normalized queue adapter claims and settles work with fencing lease tokens", async () => {
+ const calls=[]; const adapter=new SupabaseQueueAdapter({url:"https://example.supabase.co",serviceKey:"service-secret",fetchImpl:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify([{id:"job-1",status:"running",lease_token:"lease-uuid"}]),{status:200});}});
+ const claimed=await adapter.claimTask({workerId:"worker-a",leaseSeconds:45}); assert.equal(claimed.lease_token,"lease-uuid");
+ await adapter.completeTask({taskId:"job-1",workerId:"worker-a",leaseToken:"lease-uuid",result:{ok:true}});
+ await adapter.failTask({taskId:"job-1",workerId:"worker-a",leaseToken:"lease-uuid",error:"retry"});
+ await adapter.renewTask({taskId:"job-1",workerId:"worker-a",leaseToken:"lease-uuid",leaseSeconds:90});
+ assert.match(calls[0].url,/rpc\\/claim_orchestration_task/);
+ assert.equal(JSON.parse(calls[1].options.body).p_lease_token,"lease-uuid");
+ assert.equal(JSON.parse(calls[2].options.body).p_lease_token,"lease-uuid");
+ assert.equal(JSON.parse(calls[3].options.body).p_lease_token,"lease-uuid");
 });
