@@ -17,6 +17,9 @@ test("HTTP API authenticates agents and executes a registered memory skill", asy
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.equal(ready, true, "server should start");
+  const health = await fetch(base + "/health");
+  const healthBody = await health.json();
+  assert.equal(healthBody.telemetry.enabled,false);
   const dashboard = await fetch(base + "/ops");
   assert.equal(dashboard.status, 200);
   assert.match(dashboard.headers.get("content-type"), /text\/html/);
@@ -30,6 +33,11 @@ test("HTTP API authenticates agents and executes a registered memory skill", asy
   const initialMetrics = await metrics.json();
   assert.equal(initialMetrics.tasks.total, 0);
   assert.equal(initialMetrics.storage, "ephemeral-memory");
+  assert.equal(initialMetrics.externalTelemetry.enabled,false);
+  const prometheus = await fetch(base + "/v1/metrics/prometheus", { headers });
+  assert.equal(prometheus.status,200);
+  assert.match(prometheus.headers.get("content-type"),/text\/plain/);
+  assert.match(await prometheus.text(),/eleanor_http_requests_total/);
   const agent = await fetch(base + "/v1/agents", { method:"POST", headers, body:JSON.stringify({ id:"memory-agent", role:"Memory worker", skills:["memory.write"] }) });
   assert.equal(agent.status, 201);
   const queued = await fetch(base + "/v1/tasks", { method:"POST", headers, body:JSON.stringify({ id:"write-1", skill:"memory.write", input:{ brand:"Eleanor Ridge", title:"Semantic memory", summary:"Persistent topic recall", embedding:[1,0], status:"draft" } }) });
