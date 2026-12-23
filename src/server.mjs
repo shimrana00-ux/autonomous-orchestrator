@@ -2,12 +2,16 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createSecurity, requiredScope } from "./security.mjs";
+import { AlertDispatcher, Observability, createStructuredLogger, normalizeRoute, traceContext } from "./observability.mjs";
 import { AgentOrchestrator, InMemoryMemoryStore, SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 
 const port = Number(process.env.PORT || 8787);
 const opsDashboard = await readFile(new URL("../public/ops.html", import.meta.url), "utf8");
 const security = createSecurity({ maxRequests:Number(process.env.API_RATE_LIMIT_PER_MINUTE || 120) });
+const logger = createStructuredLogger();
+const observability = new Observability({sloTarget:Number(process.env.SLO_AVAILABILITY_TARGET || 0.999),latencyTargetMs:Number(process.env.SLO_LATENCY_TARGET_MS || 1000)});
+const alertDispatcher = new AlertDispatcher({logger});
 const useSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 const store = useSupabase ? new SupabaseMemoryAdapter() : new InMemoryMemoryStore();
 const orchestrationStore = useSupabase ? new SupabaseOrchestrationAdapter() : null;
@@ -77,7 +81,7 @@ function recordAudit(event) {
   if (queueStore) queueStore.recordAudit(event).catch(error => process.stderr.write(`Audit persistence failed: ${error.message}\\n`));
 }
 
-function send(res, status, payload) {
+function sendText(res,status,payload,contentType="text/plain; version=0.0.4; charset=utf-8") {\n  res.writeHead(status,{"content-type":contentType,"cache-control":"no-store","x-content-type-options":"nosniff","x-frame-options":"DENY","referrer-policy":"no-referrer"});\n  res.end(payload);\n}\nfunction send(res, status, payload) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options":"nosniff", "x-frame-options":"DENY", "referrer-policy":"no-referrer", "permissions-policy":"camera=(), microphone=(), geolocation=()" });
   res.end(JSON.stringify(payload));
 }
@@ -311,7 +315,7 @@ const server = createServer(async (req, res) => {
       });
       return send(res, 200, { generatedAt:new Date(now).toISOString(), tenantId:req.tenantId, staleAfterSeconds, summary:{ total:enriched.length, online:enriched.filter(w=>w.health==="online").length, busy:enriched.filter(w=>w.health==="busy").length, draining:enriched.filter(w=>w.health==="draining").length, stale:enriched.filter(w=>w.health==="stale").length }, workers:enriched });
     }
-    if (req.method === "GET" && url.pathname === "/v1/metrics") {
+    if (req.method === "GET" && url.pathname === "/v1/metrics/prometheus") return sendText(res,200,observability.prometheus());\n    if (req.method === "GET" && url.pathname === "/v1/metrics") {
       const tasks = queueStore ? await queueStore.listTasks({limit:1000,tenantId:req.tenantId}) : orchestrator.tasks();
       const taskCounts = Object.fromEntries(["queued", "running", "completed", "failed", "blocked"].map(status => [status, tasks.filter(task => task.status === status).length]));
       const agents = queueStore ? await queueStore.listAgents({tenantId:req.tenantId}) : orchestrator.agents();
