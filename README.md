@@ -57,7 +57,7 @@ Apply `migrations/001_pgvector.sql` to a Supabase project before enabling persis
 
 Authenticated endpoints require `Authorization: Bearer <SUPER_INTELLIGENCE_API_KEY>`. In-memory mode is for local development and loses records on restart. The current task queue and event log are also process-local, including when Supabase memory storage is enabled. The authenticated metrics endpoint makes this limitation visible by reporting the active storage mode and live in-process task/agent counts; it is operational telemetry, not durable monitoring. Production should use Supabase and keep the service-role key server-side only.
 
-## Important boundaries
+## Operations\n\nSee [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment prerequisites, storage-mode limits, monitoring guidance, and the release checklist.\n\n## Important boundaries
 
 This repository provides an execution foundation, not a self-modifying unrestricted agent. Skills are explicitly registered code; the coordinator does not execute arbitrary model-generated code. Provider credentials, database provisioning, deployment, and external model connections must be configured separately.
 
