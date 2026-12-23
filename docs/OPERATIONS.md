@@ -12,7 +12,8 @@
 The service reports its active mode at `GET /health` and `GET /v1/metrics`.
 
 - `ephemeral-memory`: suitable only for local development and disposable tests. Memory records, agents, tasks, and events are lost when the process exits.
-- `supabase-pgvector`: semantic memory records persist in Supabase after applying `migrations/001_pgvector.sql`. Agent registrations, task queue state, and events remain process-local in this version.
+- `supabase-pgvector`: semantic memory records persist after `migrations/001_pgvector.sql`.
+- `supabase-jsonb-snapshot`: agent registrations, tasks, and the bounded event log persist in `orchestration_state` after `migrations/002_orchestration_state.sql`. Interrupted running tasks are re-queued on restore when retry attempts remain. This is single-instance snapshot persistence, not a distributed scheduler or multi-writer queue.
 
 Do not treat a successful health check as proof that orchestration state is durable. Before production workloads depend on task recovery, implement and test persistent task/agent/event storage plus restart recovery.
 
@@ -20,7 +21,7 @@ Do not treat a successful health check as proof that orchestration state is dura
 
 The migration declares `vector(1536)`. Configure the embedding provider to emit exactly 1,536 dimensions. A model or provider that returns a different dimension is incompatible until the migration and index are updated together.
 
-Apply migrations through a controlled database migration process. Restrict the service-role credential to the server runtime and rotate it if exposed. Back up the database and test restoration before relying on it for valuable content history.
+Apply migrations `001_pgvector.sql` and `002_orchestration_state.sql` through a controlled database migration process. Restrict the service-role credential to the server runtime and rotate it if exposed. Back up the database and test restoration before relying on it for valuable content history.
 
 ## Health and telemetry
 
@@ -43,7 +44,7 @@ These endpoints are not a substitute for external uptime monitoring, log retenti
 
 ## Current production blockers
 
-- Task, agent, and event state is not persisted or recovered after restart.
+- Orchestration state is persisted as a single JSONB snapshot; it is not yet a transactional multi-instance queue, and concurrent multi-process workers are not supported.
 - There is no built-in rate limiter, distributed scheduler, or multi-instance coordination.
 - There is no configured production hosting target or runtime secret set in this repository.
 - External research/source retrieval and publishing integrations are not connected.
