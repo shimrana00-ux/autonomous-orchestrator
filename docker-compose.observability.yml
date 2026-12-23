@@ -12,6 +12,17 @@ services:
       - "127.0.0.1:4318:4318"
     networks: [telemetry]
 
+  tempo:
+    image: grafana/tempo:2.7.2
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    restart: unless-stopped
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+    networks: [telemetry]
+
   prometheus:
     image: prom/prometheus:v3.2.1
     command:
@@ -20,7 +31,7 @@ services:
       - "--storage.tsdb.retention.time=30d"
       - "--web.enable-lifecycle"
     restart: unless-stopped
-    depends_on: [otel-collector, alertmanager]
+    depends_on: [otel-collector, alertmanager, tempo]
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -62,6 +73,7 @@ services:
     networks: [telemetry]
 
 volumes:
+  tempo-data:
   prometheus-data:
   alertmanager-data:
   grafana-data:
