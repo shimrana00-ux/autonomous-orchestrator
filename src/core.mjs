@@ -97,8 +97,9 @@ export class AgentOrchestrator {
   #agents = new Map();
   #tasks = new Map();
   #events = [];
-  constructor({ registry = new SkillRegistry(), maxConcurrency = 3, maxAttempts = 2 } = {}) {
+  constructor({ registry = new SkillRegistry(), maxConcurrency = 3, maxAttempts = 2, onStateChange = null } = {}) {
     this.registry = registry;
+    this.onStateChange = typeof onStateChange === "function" ? onStateChange : null;
     this.maxConcurrency = Math.max(1, Math.min(20, maxConcurrency));
     this.maxAttempts = Math.max(1, Math.min(5, maxAttempts));
   }
@@ -118,6 +119,7 @@ export class AgentOrchestrator {
     return structuredClone(task);
   }
   #event(type, data) { this.#events.push({ id: randomUUID(), type, data, at: new Date().toISOString() }); }
+  async #notifyStateChange() { if (this.onStateChange) await this.onStateChange(this.exportState()); }
   events(limit = 100) { return structuredClone(this.#events.slice(-Math.max(1, Math.min(1000, limit)))); }
   tasks() { return [...this.#tasks.values()].map(value => structuredClone(value)); }
   agents() { return [...this.#agents.values()].map(a => ({ id: a.id, role: a.role, skills: [...a.skills], active: a.active })); }
@@ -178,14 +180,17 @@ export class AgentOrchestrator {
     const results = [];
     let active = 0;
     while (true) {
+      let blockedChanged = false;
       for (const task of this.#tasks.values()) {
         if (task.status !== "queued") continue;
         const dep = this.#dependencyState(task);
         if (dep === "missing" || dep === "failed") {
           task.status = "blocked"; task.error = dep === "missing" ? "Dependency does not exist." : "A dependency failed.";
           this.#event("task.blocked", { id: task.id, reason: task.error });
+          blockedChanged = true;
         }
       }
+      if (blockedChanged) await this.#notifyStateChange();
       const pending = [...this.#tasks.values()].filter(t => t.status === "queued");
       if (pending.length === 0 && active === 0) break;
       const ready = pending.filter(t => this.#dependencyState(t) === "ready")
@@ -199,6 +204,7 @@ export class AgentOrchestrator {
         this.#event("task.started", { id: task.id, agentId: agent.id, attempt: task.attempts });
         launches.push((async () => {
           try {
+            await this.#notifyStateChange();
             const skill = this.registry.get(task.skill);
             task.result = await skill.handler(structuredClone(task.input), { taskId: task.id, agent: { id: agent.id, role: agent.role } });
             task.status = "completed"; task.error = null;
@@ -208,17 +214,21 @@ export class AgentOrchestrator {
             task.status = task.attempts < this.maxAttempts ? "queued" : "failed";
             this.#event("task.failed", { id: task.id, agentId: agent.id, attempt: task.attempts, error: task.error, willRetry: task.status === "queued" });
           } finally { agent.active = false; active--; }
+          await this.#notifyStateChange();
           results.push(structuredClone(task));
         })());
       }
       if (launches.length) { await Promise.all(launches); continue; }
       if (active > 0) continue;
       // Queued work with no capable agent or unresolved cycle must not spin forever.
+      let newlyBlocked = false;
       for (const task of this.#tasks.values()) if (task.status === "queued") {
         task.status = "blocked";
         task.error = this.#dependencyState(task) === "ready" ? "No idle agent has the required skill." : "Dependency cycle or unresolved dependency.";
         this.#event("task.blocked", { id: task.id, reason: task.error });
+        newlyBlocked = true;
       }
+      if (newlyBlocked) await this.#notifyStateChange();
       break;
     }
     return { results, tasks: this.tasks(), events: this.events(100) };
