@@ -69,3 +69,11 @@ test("retryable task failures retry once and then complete", async () => {
   assert.equal(result.tasks[0].status, "completed");
   assert.equal(result.tasks[0].attempts, 2);
 });
+
+test("memory normalization rejects invalid status, empty vectors, and unsafe source URLs", async () => {
+  const store = new InMemoryMemoryStore();
+  await assert.rejects(() => store.upsert({ brand:"Eleanor Ridge", title:"Bad status", status:"live", embedding:[1] }), /Memory status/);
+  await assert.rejects(() => store.upsert({ brand:"Eleanor Ridge", title:"Empty vector", embedding:[] }), /non-empty array/);
+  await assert.rejects(() => store.upsert({ brand:"Eleanor Ridge", title:"Unsafe source", embedding:[1], sourceUrls:["javascript:alert(1)"] }), /HTTP\(S\) URLs/);
+  await assert.rejects(() => store.upsert({ brand:"Eleanor Ridge", title:"Invalid date", embedding:[1], publishedAt:"not-a-date" }), /valid date/);
+});
