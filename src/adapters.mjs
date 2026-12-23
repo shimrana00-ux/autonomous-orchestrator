@@ -144,12 +144,16 @@ export class SupabaseQueueAdapter {
     const rows = await this.#rpc("claim_orchestration_task", { p_worker_id:workerId, p_lease_seconds:leaseSeconds });
     return rows?.[0] ?? null;
   }
-  async completeTask({ taskId, workerId, result }) {
-    const rows = await this.#rpc("complete_orchestration_task", { p_task_id:taskId, p_worker_id:workerId, p_result:result ?? null });
+  async completeTask({ taskId, workerId, leaseToken, result }) {
+    const rows = await this.#rpc("complete_orchestration_task", { p_task_id:taskId, p_worker_id:workerId, p_lease_token:leaseToken, p_result:result ?? null });
     return rows?.[0] ?? null;
   }
-  async failTask({ taskId, workerId, error }) {
-    const rows = await this.#rpc("fail_orchestration_task", { p_task_id:taskId, p_worker_id:workerId, p_error:String(error).slice(0,2000) });
+  async failTask({ taskId, workerId, leaseToken, error }) {
+    const rows = await this.#rpc("fail_orchestration_task", { p_task_id:taskId, p_worker_id:workerId, p_lease_token:leaseToken, p_error:String(error).slice(0,2000) });
+    return rows?.[0] ?? null;
+  }
+  async renewTask({ taskId, workerId, leaseToken, leaseSeconds = 60 }) {
+    const rows = await this.#rpc("renew_orchestration_task_lease", { p_task_id:taskId, p_worker_id:workerId, p_lease_token:leaseToken, p_lease_seconds:leaseSeconds });
     return rows?.[0] ?? null;
   }
   async listEvents({ limit = 200 } = {}) {
