@@ -15,7 +15,7 @@ The service reports its active mode at `GET /health` and `GET /v1/metrics`.
 - `supabase-pgvector`: semantic memory records persist after `migrations/001_pgvector.sql`.
 - `supabase-normalized-lease-queue`: agent, task, and event records use normalized tables after `migrations/003_normalized_queue.sql`. Workers claim queued or expired tasks using `FOR UPDATE SKIP LOCKED`; a lease token/owner check prevents stale workers from completing tasks after lease expiry or reassignment. Idempotency keys make enqueue retries safe. This supports multiple workers sharing one database.
 
-The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. Unit and adapter tests cover lease RPC request construction, snapshot compatibility, and API behavior; a live Supabase migration and real-database concurrency/restart test have not yet been run because no project credentials are configured here.
+The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. The GitHub Actions integration job provisions disposable PostgreSQL 16 with pgvector, applies all three migrations, and exercises real database RPC behavior including concurrent `SKIP LOCKED` claims, lease renewal, fencing, and expired-lease recovery. This validates the migration and queue logic against PostgreSQL, but it is not a test against the user's actual Supabase project or production credentials.
 
 ## Autonomous worker runtime
 
@@ -50,7 +50,7 @@ These endpoints are not a substitute for external uptime monitoring, log retenti
 
 ## Current production blockers
 
-- The durable worker process requires a live Supabase project and service-role credentials; integration tests against an actual provisioned database remain a deployment gate. Worker process behavior is covered by deterministic unit tests, but real multi-process execution, lease timing under load, and graceful shutdown against production infrastructure remain deployment gates.
+- A real Supabase project, service-role credentials, and deployment target are not configured in this repository. The disposable PostgreSQL CI integration suite validates schema and concurrent queue semantics, but real Supabase authentication/RLS configuration, network behavior, sustained load, and production shutdown still require environment-specific verification.
 - There is no built-in rate limiter or independent distributed scheduler; multiple API instances can coordinate task claims through the shared Supabase queue.
 - There is no configured production hosting target or runtime secret set in this repository.
 - External research/source retrieval and publishing integrations are not connected.
