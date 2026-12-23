@@ -2,14 +2,16 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createSecurity, requiredScope } from "./security.mjs";
-import { AlertDispatcher, Observability, OtlpMetricsExporter, OtlpTraceExporter, createStructuredLogger, normalizeRoute, traceContext } from "./observability.mjs";
+import { AlertDispatcher, Observability, OtlpLogsExporter, OtlpMetricsExporter, OtlpTraceExporter, createStructuredLogger, normalizeRoute, traceContext } from "./observability.mjs";
 import { AgentOrchestrator, InMemoryMemoryStore, SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 
 const port = Number(process.env.PORT || 8787);
 const opsDashboard = await readFile(new URL("../public/ops.html", import.meta.url), "utf8");
 const security = createSecurity({ maxRequests:Number(process.env.API_RATE_LIMIT_PER_MINUTE || 120) });
-const logger = createStructuredLogger();
+const logExporter = new OtlpLogsExporter({serviceName:"eleanor-ridge-super-intelligence"});
+logExporter.start();
+const logger = createStructuredLogger({exporter:logExporter});
 const observability = new Observability({sloTarget:Number(process.env.SLO_AVAILABILITY_TARGET || 0.999),latencyTargetMs:Number(process.env.SLO_LATENCY_TARGET_MS || 1000)});
 const alertDispatcher = new AlertDispatcher({logger});
 const telemetryExporter = new OtlpMetricsExporter({logger});
@@ -147,7 +149,7 @@ const server = createServer(async (req, res) => {
     const status=aborted?499:res.statusCode;
     const durationMs=Number((performance.now()-startedAt).toFixed(2));
     observability.recordRequest({method:req.method,route:urlPath,status,durationMs,aborted,traceId:trace.traceId});
-    const attributes={requestId:trace.requestId,traceId:trace.traceId,parentSpanId:trace.parentSpanId,method:req.method,route:urlPath,status,durationMs,aborted};
+    const attributes={requestId:trace.requestId,traceId:trace.traceId,spanId:trace.spanId,parentSpanId:trace.parentSpanId,method:req.method,route:urlPath,status,durationMs,aborted};
     requestSpan.end({attributes:{"http.response.status_code":status,"http.server.request.duration_ms":durationMs,"http.request.aborted":aborted},statusCode:status>=500||aborted?2:1,statusMessage:status>=500?"HTTP server error":aborted?"Client disconnected":""});
     (status>=500?logger.error:status>=400?logger.warn:logger.info)(status>=500?"HTTP request failed":status>=400?"HTTP request rejected":"HTTP request completed",attributes);
     void alertDispatcher.evaluate(observability.snapshot());
@@ -167,7 +169,7 @@ const server = createServer(async (req, res) => {
       orchestrationStorage: queueStore ? "supabase-normalized-lease-queue" : (orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory"),
       embeddings: Boolean(embeddings), reasoning: Boolean(chat),
       registeredSkills: registry.list().map(skill => skill.name),
-      telemetry:telemetryExporter.status,tracing:traceExporter.status
+      telemetry:telemetryExporter.status,tracing:traceExporter.status,logging:logExporter.status
     });
   }
   const sourceIp=req.socket.remoteAddress || "unknown";
@@ -363,7 +365,7 @@ const server = createServer(async (req, res) => {
         skills: { total: registry.list().length, names: registry.list().map(skill => skill.name) },
         http: { totals: observability.snapshot().totals, routes: observability.metrics() },
         slo: observability.snapshot(),
-        externalTelemetry:telemetryExporter.status,tracing:traceExporter.status
+        externalTelemetry:telemetryExporter.status,tracing:traceExporter.status,logging:logExporter.status
       });
     }
     return send(res, 404, { error: "Route not found." });
@@ -376,7 +378,7 @@ server.listen(port, () => process.stdout.write(`Super Intelligence listening on 
 function shutdown(signal) {
   process.stdout.write(`Received ${signal}; shutting down gracefully.\\n`);
   server.close(error => {
-    void Promise.all([telemetryExporter.shutdown(observability),traceExporter.shutdown()]).finally(()=>{
+    void Promise.all([telemetryExporter.shutdown(observability),traceExporter.shutdown(),logExporter.shutdown()]).finally(()=>{
       if (error) { process.stderr.write(`Shutdown error: ${error.message}\\n`); process.exitCode = 1; }
     });
   });
