@@ -93,11 +93,12 @@ begin
  return;
 end; $$;
 
+drop function if exists public.fail_orchestration_task_for_tenant(text,text,text,uuid,text);
 create or replace function public.fail_orchestration_task_for_tenant(
  p_tenant_id text,p_task_id text,p_worker_id text,p_lease_token uuid,p_error text,p_failure_class text default 'execution'
 ) returns setof public.orchestration_tasks
 language plpgsql security definer set search_path=public as $$
-declare updated public.orchestration_tasks; delay_seconds integer;
+declare updated public.orchestration_tasks;
 begin
  update public.orchestration_tasks set
   status=case when attempts<max_attempts and coalesce(p_failure_class,'execution') not in ('permanent','unsupported_skill') then 'queued' else 'failed' end,
