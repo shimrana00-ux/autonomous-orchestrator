@@ -208,9 +208,13 @@ test("worker preserves durable trace context for skill handlers and outcomes",as
   claimTask:async()=>({id:"trace-worker-task",skill:"test.echo",input:{},lease_token:"trace-lease",trace_id:"abcdef0123456789abcdef0123456789",trace_parent_span_id:"1234567890abcdef"}),
   completeTask:async()=>({status:"completed"})
  };
- const spans=[];const tracer={startSpan:options=>{const span={spanId:"fedcba0987654321",options,end:result=>spans.push({options,result})};spans.push({started:options});return span;}};\n const worker=new WorkerRuntime({queue,registry:registry(async(input,context)=>{handlerContext=context;return {ok:true};}),workerId:"worker-trace",tracer,logger:{info(){},warn(){},error(){}}});
+ const spans=[];const tracer={startSpan:options=>{const span={spanId:"fedcba0987654321",options,end:result=>spans.push({options,result})};spans.push({started:options});return span;}};
+ const worker=new WorkerRuntime({queue,registry:registry(async(input,context)=>{handlerContext=context;return {ok:true};}),workerId:"worker-trace",tracer,logger:{info(){},warn(){},error(){}}});
  const result=await worker.runOnce();
- assert.equal(handlerContext.traceId,"abcdef0123456789abcdef0123456789");\n assert.equal(handlerContext.parentSpanId,"fedcba0987654321");\n assert.equal(spans[0].options.parentSpanId,"1234567890abcdef");\n assert.equal(spans[1].result.statusCode,1);
+ assert.equal(handlerContext.traceId,"abcdef0123456789abcdef0123456789");
+ assert.equal(handlerContext.parentSpanId,"fedcba0987654321");
+ assert.equal(spans[0].options.parentSpanId,"1234567890abcdef");
+ assert.equal(spans[1].result.statusCode,1);
  assert.equal(handlerContext.taskId,"trace-worker-task");
  assert.equal(result.traceId,handlerContext.traceId);
 });
