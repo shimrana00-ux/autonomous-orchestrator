@@ -17,6 +17,11 @@ test("HTTP API authenticates agents and executes a registered memory skill", asy
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.equal(ready, true, "server should start");
+  const dashboard = await fetch(base + "/ops");
+  assert.equal(dashboard.status, 200);
+  assert.match(dashboard.headers.get("content-type"), /text\/html/);
+  assert.equal(dashboard.headers.get("x-frame-options"), "DENY");
+  assert.match(await dashboard.text(), /Operations Center/);
   const unauthorized = await fetch(base + "/v1/skills");
   assert.equal(unauthorized.status, 401);
   const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
@@ -76,7 +81,8 @@ test("worker operations endpoint enforces workers:read and requires durable stor
  const port=18789;
  const reader="worker-ops-read-token-at-least-24-characters";
  const limited="worker-ops-limited-token-at-least-24-chars";
- const child=spawn(process.execPath,["src/server.mjs"],{env:{...process.env,PORT:String(port),NODE_ENV:"production",SUPER_INTELLIGENCE_API_KEY:"",TENANT_API_KEYS:JSON.stringify([{token:reader,tenantId:"tenant-ops",scopes:["workers:read"]},{token:limited,tenantId:"tenant-ops",scopes:["tasks:read"]}]),SUPABASE_URL:"",SUPABASE_SERVICE_ROLE_KEY:"",OPENAI_API_KEY:""},stdio:"ignore"});
+ const metricsReader="queue-metrics-read-token-at-least-24-chars";
+ const child=spawn(process.execPath,["src/server.mjs"],{env:{...process.env,PORT:String(port),NODE_ENV:"production",SUPER_INTELLIGENCE_API_KEY:"",TENANT_API_KEYS:JSON.stringify([{token:reader,tenantId:"tenant-ops",scopes:["workers:read"]},{token:limited,tenantId:"tenant-ops",scopes:["tasks:read"]},{token:metricsReader,tenantId:"tenant-ops",scopes:["metrics:read"]}]),SUPABASE_URL:"",SUPABASE_SERVICE_ROLE_KEY:"",OPENAI_API_KEY:""},stdio:"ignore"});
  t.after(()=>child.kill("SIGTERM"));
  const base=`http://127.0.0.1:${port}`;
  let ready=false;
@@ -86,4 +92,6 @@ test("worker operations endpoint enforces workers:read and requires durable stor
  assert.equal(forbidden.status,403);
  const unavailable=await fetch(base+"/v1/ops/workers",{headers:{Authorization:`Bearer ${reader}`}});
  assert.equal(unavailable.status,503);
+ const queueUnavailable=await fetch(base+"/v1/ops/queue",{headers:{Authorization:`Bearer ${metricsReader}`}});
+ assert.equal(queueUnavailable.status,503);
 });
