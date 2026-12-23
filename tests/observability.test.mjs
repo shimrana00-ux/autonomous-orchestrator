@@ -148,7 +148,7 @@ test("worker fleet telemetry exports bounded task, heartbeat, lease, circuit, an
 test("OTLP trace exporter preserves W3C parentage, resource identity, attributes, and status",async()=>{
  let request;let now=1_700_000_000_000;
  const exporter=new OtlpTraceExporter({endpoint:"https://collector.example.test/otlp",serviceName:"eleanor-ridge-worker",instanceId:"worker-trace-test",now:()=>now,fetchImpl:async(url,options)=>{request={url,options};return new Response(null,{status:200});}});
- const span=exporter.startSpan({traceId:"0123456789abcdef0123456789abcdef",parentSpanId:"0123456789abcdef",name:"worker.task test.echo",kind:1,attributes:{"eleanor.task.id":"task-trace-1","messaging.operation":"process"}});
+ const span=exporter.startSpan({traceId:"0123456789abcdef0123456789abcdef",spanId:"1111111111111111",parentSpanId:"0123456789abcdef",name:"worker.task test.echo",kind:1,attributes:{"eleanor.task.id":"task-trace-1","messaging.operation":"process"}});
  now+=125;span.end({attributes:{"eleanor.task.outcome":"completed"},statusCode:1});
  assert.equal(exporter.status.queuedSpans,1);
  assert.deepEqual(await exporter.flush(),{sent:1});
@@ -157,7 +157,7 @@ test("OTLP trace exporter preserves W3C parentage, resource identity, attributes
  assert.equal(resource.resource.attributes.find(a=>a.key==="service.name").value.stringValue,"eleanor-ridge-worker");
  const emitted=resource.scopeSpans[0].spans[0];
  assert.equal(emitted.traceId,"0123456789abcdef0123456789abcdef");
- assert.equal(emitted.parentSpanId,"0123456789abcdef");
+ assert.equal(emitted.parentSpanId,"0123456789abcdef");\n assert.equal(emitted.spanId,"1111111111111111");
  assert.equal(emitted.name,"worker.task test.echo");
  assert.equal(emitted.status.code,1);
  assert.equal(emitted.attributes.find(a=>a.key==="eleanor.task.outcome").value.stringValue,"completed");
