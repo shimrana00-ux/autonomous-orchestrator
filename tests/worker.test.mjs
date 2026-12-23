@@ -181,3 +181,19 @@ test("worker defers a circuit-blocked claim without consuming an execution attem
   assert.equal(deferred.taskId,"defer-task");
   assert.ok(deferred.retryAfterSeconds>=1&&deferred.retryAfterSeconds<=13);
 });
+
+test("multiple skills can share one provider-level circuit identity", async () => {
+  let circuitKey;
+  const queue={
+    claimTask:async()=>({id:"provider-key-task",skill:"memory.search",input:{},lease_token:"provider-lease"}),
+    acquireCircuitPermit:async input=>{circuitKey=input.skill;return {allowed:false,state:"open",retry_at:new Date(Date.now()+5000).toISOString()};},
+    deferTaskForCircuit:async()=>({status:"queued"})
+  };
+  const providerRegistry={
+    list:()=>[{name:"memory.search",providerKey:"openai"},{name:"reasoning.synthesize",providerKey:"openai"}],
+    get:()=>({providerKey:"openai",handler:async()=>assert.fail("shared provider is open")})
+  };
+  const worker=new WorkerRuntime({queue,registry:providerRegistry,workerId:"worker-provider-key",logger:{error(){},warn(){}}});
+  await worker.runOnce();
+  assert.equal(circuitKey,"openai");
+});
