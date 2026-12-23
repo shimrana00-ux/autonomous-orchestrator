@@ -35,10 +35,10 @@ export class OtlpTraceExporter {
   get enabled(){return Boolean(this.endpoint);}
   get status(){return {enabled:this.enabled,protocol:"otlp-http-json",instanceId:this.instanceId,queuedSpans:this.spans.length,droppedSpans:this.droppedSpans,lastSuccessAt:this.lastSuccessAt,lastError:this.lastError,exportFailures:this.exportFailures};}
   #url(){if(!this.endpoint)return null;return /\\/v1\\/traces$/.test(this.endpoint)?this.endpoint:this.endpoint+"/v1/traces";}
-  startSpan({traceId=randomUUID().replaceAll("-",""),parentSpanId=null,name="internal",kind=1,attributes={}}={}){
+  startSpan({traceId=randomUUID().replaceAll("-",""),spanId=null,parentSpanId=null,name="internal",kind=1,attributes={}}={}){
     const validTrace=/^[0-9a-f]{32}$/i.test(String(traceId))?String(traceId).toLowerCase():randomUUID().replaceAll("-","");
     const validParent=/^[0-9a-f]{16}$/i.test(String(parentSpanId||""))?String(parentSpanId).toLowerCase():null;
-    const span={traceId:validTrace,spanId:randomUUID().replaceAll("-","").slice(0,16),parentSpanId:validParent,name:String(name).slice(0,200),kind,startTime:this.now(),attributes:{...attributes},ended:false};
+    const validSpan=/^[0-9a-f]{16}$/i.test(String(spanId||""))?String(spanId).toLowerCase():randomUUID().replaceAll("-","").slice(0,16);\n    const span={traceId:validTrace,spanId:validSpan,parentSpanId:validParent,name:String(name).slice(0,200),kind,startTime:this.now(),attributes:{...attributes},ended:false};
     return {traceId:span.traceId,spanId:span.spanId,end:({attributes:finalAttributes={},statusCode=1,statusMessage=""}={})=>{
       if(span.ended)return;span.ended=true;span.endTime=Math.max(span.startTime,this.now());span.attributes={...span.attributes,...finalAttributes};span.statusCode=statusCode;span.statusMessage=String(statusMessage||"").slice(0,200);this.recordSpan(span);
     }};
