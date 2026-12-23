@@ -56,6 +56,16 @@ registry.register("reasoning.synthesize", {
   }
 });
 const orchestrator = new AgentOrchestrator({ registry, maxConcurrency: Number(process.env.AGENT_MAX_CONCURRENCY || 3), maxAttempts: 2 });
+const ready = orchestrationStore ? orchestrationStore.load().then(snapshot => { if (snapshot) orchestrator.restoreState(snapshot); }) : Promise.resolve();
+let persistenceChain = Promise.resolve();
+async function persistOrchestration() {
+  if (!orchestrationStore) return;
+  const snapshot = orchestrator.exportState();
+  persistenceChain = persistenceChain.then(() => orchestrationStore.save(snapshot)).catch(error => {
+    throw new HttpError(503, `Orchestration state persistence failed: ${error.message}`);
+  });
+  return persistenceChain;
+}
 let activeRun = null;
 
 function authorized(req) {
@@ -109,10 +119,12 @@ function validateTaskInput(input) {
 }
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  try { await ready; } catch (error) { return send(res, 503, { error: "Persistent orchestration state could not be loaded.", detail: error.message }); }
   try { await ready; } catch (error) { return send(res, 503, { error: "Persistent orchestration state could not be loaded.", detail: error.message }); }\n  if (req.method === "GET" && url.pathname === "/health") {
     return send(res, 200, {
       ok: true, service: "Eleanor Ridge Super Intelligence",
       storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
+      orchestrationStorage: orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory",
       embeddings: Boolean(embeddings), reasoning: Boolean(chat),
       registeredSkills: registry.list().map(skill => skill.name)
     });
@@ -148,19 +160,22 @@ const server = createServer(async (req, res) => {
       const unknown = skills.filter(name => !registry.get(name));
       if (unknown.length) return send(res, 400, { error: "Unknown skills.", unknown });
       orchestrator.registerAgent({ id, role, skills });
+      await persistOrchestration();
       return send(res, 201, { agents: orchestrator.agents() });
     }
     if (req.method === "GET" && url.pathname === "/v1/agents") return send(res, 200, { agents: orchestrator.agents() });
     if (req.method === "POST" && url.pathname === "/v1/tasks") {
       const input = await body(req);
       validateTaskInput(input);
-      const task = orchestrator.enqueue(input);\n      await persistOrchestration();\n      return send(res, 202, { task });
+      const task = orchestrator.enqueue(input);
+      await persistOrchestration();
+      return send(res, 202, { task });
     }
     if (req.method === "GET" && url.pathname === "/v1/tasks") return send(res, 200, { tasks: orchestrator.tasks() });
     if (req.method === "POST" && url.pathname === "/v1/tasks/run") {
       if (activeRun) return send(res, 409, { error: "A task batch is already running." });
       activeRun = orchestrator.run();
-      try { return send(res, 200, await activeRun); }
+      try { const result = await activeRun; await persistOrchestration(); return send(res, 200, result); }
       finally { activeRun = null; }
     }
     if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: orchestrator.events(200) });
@@ -172,6 +187,7 @@ const server = createServer(async (req, res) => {
         service: "Eleanor Ridge Super Intelligence",
         generatedAt: new Date().toISOString(),
         storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
+        orchestrationStorage: orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory",
         activeRun: Boolean(activeRun),
         agents: { total: agents.length, active: agents.filter(agent => agent.active).length },
         tasks: { total: tasks.length, byStatus: taskCounts },
