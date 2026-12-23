@@ -35,7 +35,8 @@ const dashboard=JSON.parse(fs.readFileSync("observability/grafana/dashboards/ele
 if(dashboard.uid!=="eleanor-ridge-observability")throw new Error("Grafana dashboard UID missing");
 const titles=dashboard.panels.map(panel=>panel.title);
 for(const title of ["API requests / second","5xx error rate","Aggregated rolling availability","p95 API latency","Active alerts and recent state"])if(!titles.includes(title))throw new Error("Missing Grafana panel: "+title);
-if(!dashboard.panels.some(panel=>panel.type==="alertlist"))throw new Error("Grafana alert history panel missing");
+if(!dashboard.panels.some(panel=>panel.type==="alertlist"))throw new Error("Grafana active alert panel missing");
+if(!dashboard.panels.some(panel=>panel.type==="state-timeline"&&panel.title.includes("30 days")))throw new Error("Grafana alert state history panel missing");
 console.log("Grafana dashboard passed: request rate, errors, availability, latency, and active alert state.");
 NODE
 
