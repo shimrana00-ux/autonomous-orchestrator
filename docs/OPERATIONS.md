@@ -50,6 +50,8 @@ Add these as **environment secrets** under **Settings → Environments → produ
 | `SUPABASE_DB_URL` | PostgreSQL connection URI for the intended Supabase project; use an SSL-enabled connection string and a supported direct/session-pooler endpoint. |
 | `PRODUCTION_API_URL` | HTTPS base URL of the running API. |
 | `PRODUCTION_TENANT_API_TOKEN` | At least 24 characters; its tenant credential must have both `metrics:read` and `audit:read` scopes. |
+| `RENDER_API_DEPLOY_HOOK_URL` | Secret deploy-hook URL for the Render API service. |
+| `RENDER_WORKER_DEPLOY_HOOK_URL` | Secret deploy-hook URL for the Render worker service. |
 
 The workflow uses the automatically provided `GITHUB_TOKEN` with package-write permission for GHCR; do not create or commit a personal access token for this purpose.
 
@@ -70,7 +72,7 @@ Before the first release, reconcile the remote Supabase migration history with t
 
 The published container is an immutable deployable artifact, not a hosting service. Configure the selected hosting provider to pull the GHCR image tagged with the commit SHA and run `node src/server.mjs`. Supply runtime-only environment variables such as `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `TENANT_API_KEYS`; keep service-role credentials server-side. Configure `OPENAI_API_KEY` only if model-backed skills are enabled. Run workers separately from the same image with `node src/worker-entry.mjs` and a unique `WORKER_ID` per process.
 
-The release workflow migrates Supabase, publishes the image, and smoke-tests the currently configured API URL. It does **not** switch a hosting provider to the new image because no hosting provider or deployment credentials are configured in this repository. A successful smoke test therefore verifies the existing production endpoint, not that a new container has been started. Configure the host's image-update mechanism and verify its running image digest before declaring the application deployed.
+The release workflow migrates Supabase, publishes the GHCR artifact, triggers the Render API and worker deploy hooks for the exact approved Git commit, waits for persistent API health, and runs authenticated smoke checks. Render builds from the linked Git commit using the repository Dockerfile; the GHCR image is retained as an immutable release artifact and is not the image source for the Blueprint services. A successful deploy-hook request means Render accepted the request, not that the worker is healthy; inspect the worker's deploy status and registration logs before sending production tasks.
 
 
 ## Render hosting integration
