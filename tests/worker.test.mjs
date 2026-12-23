@@ -214,3 +214,9 @@ test("worker preserves durable trace context for skill handlers and outcomes",as
  assert.equal(handlerContext.taskId,"trace-worker-task");
  assert.equal(result.traceId,handlerContext.traceId);
 });
+
+
+test("worker runtime records claims, outcomes, heartbeat health, and lease failures",async()=>{
+ const {WorkerFleetObservability}=await import("../src/observability.mjs");const telemetry=new WorkerFleetObservability();const queue={registerAgent:async x=>x,heartbeatWorker:async x=>x,claimTask:async()=>({id:"telemetry-task",skill:"test.echo",input:{},lease_token:"telemetry-lease",created_at:new Date(Date.now()-125).toISOString()}),completeTask:async()=>({status:"completed"}),renewTask:async()=>({id:"telemetry-task"})};
+ const worker=new WorkerRuntime({queue,registry:registry(async()=>({ok:true})),workerId:"worker-telemetry",telemetry});await worker.register();await worker.runOnce();const snapshot=telemetry.snapshot();assert.equal(snapshot.totals.claimed,1);assert.equal(snapshot.totals.completed,1);assert.equal(snapshot.inFlight,0);assert.equal(snapshot.totals.heartbeatSuccess,3);assert.equal(snapshot.queueWait.count,1);assert.equal(snapshot.execution.count,1);
+});
