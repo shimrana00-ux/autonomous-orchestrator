@@ -109,9 +109,11 @@ if [[ "$dashboard_ready" != 1 ]]; then echo "Grafana dashboard was not provision
 node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-dashboard.json","utf8"));if(d.dashboard?.uid!=="eleanor-ridge-observability")process.exit(1);'
 
 trace_id="0123456789abcdef0123456789abcdef"
-cat > /tmp/er-otlp-trace-fixture.json <<'TRACE'
-{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"eleanor-ridge-worker"}},{"key":"service.instance.id","value":{"stringValue":"ci-worker-trace"}}]},"scopeSpans":[{"scope":{"name":"ci.trace"},"spans":[{"traceId":"0123456789abcdef0123456789abcdef","spanId":"fedcba9876543210","parentSpanId":"0123456789abcdef","name":"ci-distributed-worker-span","kind":1,"startTimeUnixNano":"1700000000000000000","endTimeUnixNano":"1700000000100000000","attributes":[{"key":"eleanor.task.outcome","value":{"stringValue":"completed"}}],"status":{"code":1}}]}]}]}
-TRACE
+node --input-type=module > /tmp/er-otlp-trace-fixture.json <<'NODE'
+const end=BigInt(Date.now())*1000000n;const start=end-100000000n;
+const span={traceId:"0123456789abcdef0123456789abcdef",spanId:"fedcba9876543210",parentSpanId:"0123456789abcdef",name:"ci-distributed-worker-span",kind:1,startTimeUnixNano:start.toString(),endTimeUnixNano:end.toString(),attributes:[{key:"eleanor.task.outcome",value:{stringValue:"completed"}}],status:{code:1}};
+process.stdout.write(JSON.stringify({resourceSpans:[{resource:{attributes:[{key:"service.name",value:{stringValue:"eleanor-ridge-worker"}},{key:"service.instance.id",value:{stringValue:"ci-worker-trace"}}]},scopeSpans:[{scope:{name:"ci.trace"},spans:[span]}]}]}));
+NODE
 curl --silent --show-error --fail -H "content-type: application/json" --data-binary @/tmp/er-otlp-trace-fixture.json http://127.0.0.1:4318/v1/traces >/dev/null
 trace_ready=0
 for _ in $(seq 1 30); do
