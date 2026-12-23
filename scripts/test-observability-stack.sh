@@ -108,7 +108,8 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 if [[ "$dashboard_ready" != 1 ]]; then echo "Grafana dashboard was not provisioned." >&2; exit 1; fi
-node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-dashboard.json","utf8"));if(d.dashboard?.uid!=="eleanor-ridge-observability")process.exit(1);'
+node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-dashboard.json","utf8"));if(d.dashboard?.uid!=="eleanor-ridge-observability"){console.error("Grafana dashboard UID mismatch",d.dashboard?.uid,Object.keys(d));process.exit(1);}'
+echo "Grafana dashboard API verified."
 tempo_datasource_status="$(curl --silent --show-error --user "admin:$GF_SECURITY_ADMIN_PASSWORD" --output /tmp/er-grafana-tempo-datasource.json --write-out "%{http_code}" "http://127.0.0.1:3000/api/datasources/uid/tempo")"
 if [[ "$tempo_datasource_status" != "200" ]]; then "${compose[@]}" logs grafana >&2; echo "Grafana Tempo data source lookup returned HTTP $tempo_datasource_status." >&2; exit 1; fi
 node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-tempo-datasource.json","utf8"));if(d.type!=="tempo"||d.uid!=="tempo")process.exit(1);'
