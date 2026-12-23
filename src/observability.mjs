@@ -19,6 +19,57 @@ export function childTraceparent(traceId){
   return `00-${traceId.toLowerCase()}-${randomUUID().replaceAll("-","").slice(0,16)}-01`;
 }
 
+
+function traceAttribute(key,value){
+  if(value===null||value===undefined)return null;
+  if(typeof value==="boolean")return {key,value:{boolValue:value}};
+  if(typeof value==="number"&&Number.isFinite(value))return Number.isInteger(value)?{key,value:{intValue:String(value)}}:{key,value:{doubleValue:value}};
+  return {key,value:{stringValue:String(value).slice(0,500)}};
+}
+
+export class OtlpTraceExporter {
+  constructor({endpoint=process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT||process.env.OTEL_EXPORTER_OTLP_ENDPOINT||"",headers=process.env.OTEL_EXPORTER_OTLP_HEADERS||"",serviceName="eleanor-ridge-super-intelligence",environment=process.env.NODE_ENV||"production",instanceId=randomUUID(),fetchImpl=fetch,now=()=>Date.now(),logger=createStructuredLogger(),timeoutMs=5000,maxQueue=2048}={}){
+    this.endpoint=String(endpoint).trim().replace(/\\/$/,"");this.headers=Object.fromEntries(String(headers).split(",").map(part=>part.trim()).filter(Boolean).map(part=>{const index=part.indexOf("=");return index>0?[part.slice(0,index).trim(),part.slice(index+1).trim()]:["",""]}).filter(([key])=>key));
+    this.serviceName=serviceName;this.environment=environment;this.instanceId=instanceId;this.fetch=fetchImpl;this.now=now;this.logger=logger;this.timeoutMs=timeoutMs;this.maxQueue=Math.max(64,Math.min(10000,maxQueue));this.spans=[];this.timer=null;this.inFlight=null;this.lastSuccessAt=null;this.lastError=null;this.exportFailures=0;this.droppedSpans=0;
+  }
+  get enabled(){return Boolean(this.endpoint);}
+  get status(){return {enabled:this.enabled,protocol:"otlp-http-json",instanceId:this.instanceId,queuedSpans:this.spans.length,droppedSpans:this.droppedSpans,lastSuccessAt:this.lastSuccessAt,lastError:this.lastError,exportFailures:this.exportFailures};}
+  #url(){if(!this.endpoint)return null;return /\\/v1\\/traces$/.test(this.endpoint)?this.endpoint:this.endpoint+"/v1/traces";}
+  startSpan({traceId=randomUUID().replaceAll("-",""),parentSpanId=null,name="internal",kind=1,attributes={}}={}){
+    const validTrace=/^[0-9a-f]{32}$/i.test(String(traceId))?String(traceId).toLowerCase():randomUUID().replaceAll("-","");
+    const validParent=/^[0-9a-f]{16}$/i.test(String(parentSpanId||""))?String(parentSpanId).toLowerCase():null;
+    const span={traceId:validTrace,spanId:randomUUID().replaceAll("-","").slice(0,16),parentSpanId:validParent,name:String(name).slice(0,200),kind,startTime:this.now(),attributes:{...attributes},ended:false};
+    return {traceId:span.traceId,spanId:span.spanId,end:({attributes:finalAttributes={},statusCode=1,statusMessage=""}={})=>{
+      if(span.ended)return;span.ended=true;span.endTime=Math.max(span.startTime,this.now());span.attributes={...span.attributes,...finalAttributes};span.statusCode=statusCode;span.statusMessage=String(statusMessage||"").slice(0,200);this.recordSpan(span);
+    }};
+  }
+  recordSpan(span){
+    if(!this.enabled)return false;
+    if(!span||!/^[0-9a-f]{32}$/i.test(String(span.traceId||""))||!/^[0-9a-f]{16}$/i.test(String(span.spanId||"")))return false;
+    if(this.spans.length>=this.maxQueue){this.spans.shift();this.droppedSpans++;}
+    this.spans.push({...span});return true;
+  }
+  payload(spans=this.spans){
+    const now=BigInt(Math.trunc(this.now()))*1000000n;
+    return {resourceSpans:[{resource:{attributes:[{key:"service.name",value:{stringValue:this.serviceName}},{key:"service.instance.id",value:{stringValue:this.instanceId}},{key:"deployment.environment.name",value:{stringValue:this.environment}}]},scopeSpans:[{scope:{name:"eleanor-ridge.tracing",version:"1.0.0"},spans:spans.map(span=>({traceId:span.traceId.toLowerCase(),spanId:span.spanId.toLowerCase(),...(span.parentSpanId?{parentSpanId:span.parentSpanId.toLowerCase()}:{}),name:span.name,kind:span.kind||1,startTimeUnixNano:(BigInt(Math.trunc(span.startTime))*1000000n).toString(),endTimeUnixNano:(BigInt(Math.trunc(span.endTime??this.now()))*1000000n).toString(),attributes:Object.entries(span.attributes||{}).map(([key,value])=>traceAttribute(key,value)).filter(Boolean),status:{code:span.statusCode||1,...(span.statusMessage?{message:span.statusMessage}:{})}}))}]}]};
+  }
+  async flush(){
+    if(!this.enabled)return {sent:0,reason:"not-configured"};
+    if(this.inFlight)return this.inFlight;
+    if(!this.spans.length)return {sent:0,reason:"empty"};
+    const batch=this.spans.splice(0,Math.min(256,this.spans.length)),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),this.timeoutMs);timer.unref?.();
+    this.inFlight=(async()=>{
+      try{const response=await this.fetch(this.#url(),{method:"POST",headers:{"content-type":"application/json",...this.headers},body:JSON.stringify(this.payload(batch)),signal:controller.signal});if(!response.ok)throw new Error("OTLP trace collector returned HTTP "+response.status);this.lastSuccessAt=new Date(this.now()).toISOString();this.lastError=null;return {sent:batch.length};}
+      catch(error){this.exportFailures++;this.lastError=String(error?.message||error).slice(0,240);this.spans=[...batch,...this.spans].slice(0,this.maxQueue);this.logger.warn("OTLP trace export failed",{instanceId:this.instanceId,error:this.lastError,exportFailures:this.exportFailures});return {sent:0,reason:"export-failed"};}
+      finally{clearTimeout(timer);this.inFlight=null;}
+    })();return this.inFlight;
+  }
+  start({intervalMs=Number(process.env.OTEL_TRACE_EXPORT_INTERVAL_MS||5000)}={}){
+    if(!this.enabled||this.timer)return this;const interval=Math.max(1000,Math.min(60000,Number(intervalMs)||5000));this.timer=setInterval(()=>{void this.flush();},interval);this.timer.unref?.();return this;
+  }
+  async shutdown(){if(this.timer)clearInterval(this.timer);this.timer=null;for(let attempt=0;attempt<8&&this.spans.length;attempt++){const result=await this.flush();if(result.reason==="export-failed")break;}return this.status;}
+}
+
 export function normalizeRoute(pathname) {
   const parts=String(pathname||"/").split("?")[0].split("/");
   const dynamicParents=new Set(["tasks","queue","dead-letters"]);
