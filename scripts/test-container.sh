@@ -16,7 +16,9 @@ for _ in $(seq 1 40); do
   sleep 1
 done
 if [[ "$ready" != 1 ]]; then docker logs "$NAME" >&2; echo "Container did not become healthy." >&2; exit 1; fi
+curl --silent --fail "http://127.0.0.1:$PORT/ops" >/tmp/er-container-ops.html
+if ! grep -q "Operations Center" /tmp/er-container-ops.html; then echo "Operations dashboard asset was not served by the container." >&2; exit 1; fi
 node --input-type=module -e 'import fs from "node:fs";const h=JSON.parse(fs.readFileSync("/tmp/er-container-health.json","utf8"));if(h.ok!==true||h.storage!=="ephemeral-memory")process.exit(1);'
 curl --silent --fail -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/v1/metrics" >/tmp/er-container-metrics.json
 node --input-type=module -e 'import fs from "node:fs";const m=JSON.parse(fs.readFileSync("/tmp/er-container-metrics.json","utf8"));if(m.service!=="Eleanor Ridge Super Intelligence"||typeof m.tasks?.total!=="number")process.exit(1);'
-printf 'Container integration passed: non-root image startup, health endpoint, and authenticated metrics.\n'
+printf 'Container integration passed: non-root image startup, health endpoint, operations dashboard, and authenticated metrics.\n'
