@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Orchestrator simulation: a task queue, skill registry, and worker lanes dispatching dependency-aware jobs with a live timeline.">
-<title>Autonomous Orchestrator — Dispatch Console</title>
+<meta name="description" content="Eleanor Ridge Super Intelligence: a multi-agent orchestration and semantic memory control plane with a live dispatch simulation.">
+<title>Eleanor Ridge Super Intelligence — Control Center</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d1117;color:#e6edf3;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}
 .wrap{max-width:1140px;margin:auto;padding:32px 20px 56px}
@@ -82,9 +82,9 @@ tbody tr:hover{background-color:rgba(63,185,80,0.08)}
 <script id="premium-polish-v2-glow">(function(){if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;var raf=0;addEventListener('pointermove',function(e){if(raf)return;raf=requestAnimationFrame(function(){raf=0;var s=document.documentElement.style;s.setProperty('--pp2-x',e.clientX+'px');s.setProperty('--pp2-y',e.clientY+'px');});},{passive:true});})();</script>
 </head><body><div class="wrap">
 <div class="top"><div>
-<div class="eyebrow">AUTONOMOUS ORCHESTRATOR</div>
-<h1>Dispatch console</h1>
-<p class="lede">A runnable simulation of the coordinator in this repo: tasks wait in a queue, the skill registry decides who can take them, worker lanes pick up jobs they are qualified for, and dependent tasks stay blocked until their prerequisite finishes.</p>
+<div class="eyebrow">ELEANOR RIDGE · SUPER INTELLIGENCE</div>
+<h1>Super Intelligence</h1>
+<p class="lede">Explore the multi-agent coordination layer. This browser console is a local simulation; the server runtime, API, embedding adapter, and pgvector migration are available in the repository.</p>
 </div><div class="pill">coordinator <b id="coordState">idle</b> · tick <b id="tick">0</b></div></div>
 
 <div class="stats">
@@ -110,7 +110,7 @@ tbody tr:hover{background-color:rgba(63,185,80,0.08)}
 <section class="card"><h2>Timeline</h2><ul id="log"></ul></section>
 </div>
 
-<footer>Built by Shimran Alam. The full framework — skill registry, hierarchical memory, and dependency-aware scheduling — is in <code>autonomous-orchestrator.ts</code> in this repository. This page simulates dispatch locally; it runs no external services and has no external dependencies.</footer>
+<footer>Eleanor Ridge · Super Intelligence. The production-oriented runtime is in <code>src/</code>; apply <code>migrations/001_pgvector.sql</code> and configure server credentials to enable persistent semantic memory. This browser console remains a local simulation.</footer>
 </div>
 <script>
 "use strict";
