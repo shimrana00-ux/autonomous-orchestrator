@@ -1,0 +1,32 @@
+groups:
+  - name: eleanor-ridge-service
+    rules:
+      - alert: EleanorRidgeTelemetryCollectorUnavailable
+        expr: up{job="otel-collector"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: eleanor-ridge
+        annotations:
+          summary: Eleanor Ridge telemetry collector is unavailable
+          description: Prometheus cannot scrape the OpenTelemetry Collector metrics endpoint.
+
+      - alert: EleanorRidgeHighServerErrorRate
+        expr: sum(rate(eleanor_http_server_errors_total[5m])) / clamp_min(sum(rate(eleanor_http_requests_total[5m])), 1) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: eleanor-ridge
+        annotations:
+          summary: Eleanor Ridge server error rate exceeds 5 percent
+          description: More than five percent of observed API requests returned server errors over five minutes.
+
+      - alert: EleanorRidgeAvailabilitySLOBreached
+        expr: sum(eleanor_slo_good_requests) / clamp_min(sum(eleanor_slo_sampled_requests), 1) < 0.999
+        for: 5m
+        labels:
+          severity: warning
+          service: eleanor-ridge
+        annotations:
+          summary: Eleanor Ridge rolling availability is below 99.9 percent
+          description: Aggregated rolling availability across reporting API instances is below the configured target.
