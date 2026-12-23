@@ -134,3 +134,20 @@ begin
 end $distributed_circuit_test$;
 SQL
 echo "Distributed circuit breaker integration passed: shared failure threshold, cooldown rejection, one atomic half-open probe, successful recovery, and tenant isolation."
+
+"${PSQL[@]}" <<'SQL'
+insert into public.orchestration_tasks(id,tenant_id,skill,input,priority,max_attempts,idempotency_key)
+values('integration-circuit-defer','eleanor-ridge','integration.provider','{"case":"breaker-defer"}',2000,2,'integration-circuit-defer-key')
+on conflict(tenant_id,id) do nothing;
+do $circuit_defer_test$
+declare claimed public.orchestration_tasks; deferred public.orchestration_tasks;
+begin
+ select * into claimed from public.claim_orchestration_task_for_tenant('eleanor-ridge','integration-worker-a',30);
+ if claimed.id<>'integration-circuit-defer' or claimed.attempts<>1 then raise exception 'circuit deferral fixture was not claimed'; end if;
+ select * into deferred from public.defer_orchestration_task_for_circuit('eleanor-ridge',claimed.id,'integration-worker-a',claimed.lease_token,15);
+ if deferred.id is null or deferred.status<>'queued' or deferred.attempts<>0 or deferred.retry_at<=now() then
+  raise exception 'circuit deferral consumed attempts or failed to reschedule';
+ end if;
+end $circuit_defer_test$;
+SQL
+echo "Circuit deferral integration passed: lease-fenced release and preserved execution attempts."
