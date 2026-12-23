@@ -4,10 +4,17 @@ values ('integration-worker-a','eleanor-ridge','test','{integration.echo}','acti
        ('integration-worker-b','eleanor-ridge','test','{integration.echo}','active')
 on conflict (tenant_id,id) do update set skills=excluded.skills,status='active';
 
-insert into public.orchestration_tasks(id,tenant_id,skill,input,priority,max_attempts,idempotency_key)
-values ('integration-task-a','eleanor-ridge','integration.echo','{"value":"a"}',10,3,'integration-key-a'),
-       ('integration-task-b','eleanor-ridge','integration.echo','{"value":"b"}',9,3,'integration-key-b')
+insert into public.orchestration_tasks(id,tenant_id,skill,input,priority,max_attempts,idempotency_key,trace_id,trace_parent_span_id)
+values ('integration-task-a','eleanor-ridge','integration.echo','{"value":"a"}',10,3,'integration-key-a','0123456789abcdef0123456789abcdef','0123456789abcdef'),
+       ('integration-task-b','eleanor-ridge','integration.echo','{"value":"b"}',9,3,'integration-key-b',null,null)
 on conflict (tenant_id,id) do nothing;
+
+do $trace_context_test$
+begin
+ if not exists(select 1 from public.orchestration_tasks where tenant_id='eleanor-ridge' and id='integration-task-a' and trace_id='0123456789abcdef0123456789abcdef' and trace_parent_span_id='0123456789abcdef') then
+  raise exception 'queued task did not persist W3C trace and parent span context';
+ end if;
+end $trace_context_test$;
 
 insert into public.orchestration_tasks(id,tenant_id,skill,idempotency_key)
 values ('integration-task-duplicate','eleanor-ridge','integration.echo','integration-key-a')
