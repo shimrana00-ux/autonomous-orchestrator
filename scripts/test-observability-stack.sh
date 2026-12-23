@@ -24,6 +24,8 @@ abort "Collector must have a traces pipeline" unless collector.dig("service", "p
 tempo = parsed.fetch("observability/tempo.yaml")
 abort "Tempo must expose its HTTP query API" unless tempo.dig("server", "http_listen_port") == 3200
 abort "Tempo must use persistent local trace storage" unless tempo.dig("storage", "trace", "backend") == "local" && tempo.dig("storage", "trace", "wal", "path") == "/var/tempo/wal"
+datasources = parsed.fetch("observability/grafana/provisioning/datasources/datasources.yml").fetch("datasources")
+abort "Grafana Tempo data source must be provisioned" unless datasources.any? { |source| source["uid"] == "tempo" && source["type"] == "tempo" && source["url"] == "http://tempo:3200" }
 prometheus = parsed.fetch("observability/prometheus.yml")
 abort "Prometheus must scrape the collector" unless prometheus.dig("scrape_configs", 0, "static_configs", 0, "targets").include?("otel-collector:9464")
 abort "Prometheus must load alert rules" unless prometheus.fetch("rule_files").include?("/etc/prometheus/alerts.yml")
@@ -107,7 +109,8 @@ for _ in $(seq 1 30); do
 done
 if [[ "$dashboard_ready" != 1 ]]; then echo "Grafana dashboard was not provisioned." >&2; exit 1; fi
 node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-dashboard.json","utf8"));if(d.dashboard?.uid!=="eleanor-ridge-observability")process.exit(1);'
-curl --silent --show-error --fail --user "admin:$GF_SECURITY_ADMIN_PASSWORD" "http://127.0.0.1:3000/api/datasources/uid/tempo" >/tmp/er-grafana-tempo-datasource.json
+tempo_datasource_status="$(curl --silent --show-error --user "admin:$GF_SECURITY_ADMIN_PASSWORD" --output /tmp/er-grafana-tempo-datasource.json --write-out "%{http_code}" "http://127.0.0.1:3000/api/datasources/uid/tempo")"
+if [[ "$tempo_datasource_status" != "200" ]]; then "${compose[@]}" logs grafana >&2; echo "Grafana Tempo data source lookup returned HTTP $tempo_datasource_status." >&2; exit 1; fi
 node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-tempo-datasource.json","utf8"));if(d.type!=="tempo"||d.uid!=="tempo")process.exit(1);'
 
 trace_id="0123456789abcdef0123456789abcdef"
