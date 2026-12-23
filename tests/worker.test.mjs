@@ -213,7 +213,7 @@ test("worker preserves durable trace context for skill handlers and outcomes",as
  const result=await worker.runOnce();
  assert.equal(handlerContext.traceId,"abcdef0123456789abcdef0123456789");
  assert.equal(handlerContext.parentSpanId,"fedcba0987654321");
- assert.equal(spans[0].options.parentSpanId,"1234567890abcdef");
+ assert.equal(spans[0].started.parentSpanId,"1234567890abcdef");
  assert.equal(spans[1].result.statusCode,1);
  assert.equal(handlerContext.taskId,"trace-worker-task");
  assert.equal(result.traceId,handlerContext.traceId);
