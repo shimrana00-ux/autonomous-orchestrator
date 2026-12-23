@@ -30,7 +30,7 @@ registry.register("memory.deduplicate", {
     const topic = String(input.topic || "").trim();
     if (!topic || !input.brand) throw new Error("topic and brand are required.");
     const embedding = await embeddings.embed(topic);
-    const matches = await memory.search({ embedding, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit || 5 });
+    const matches = await memory.search({ embedding, tenantId, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit || 5 });
     const closest = matches[0] ?? null;
     return { topic, brand: input.brand, closest, decision: closest ? similarityDecision(Number(closest.similarity)) : "keep", matches };
   }
