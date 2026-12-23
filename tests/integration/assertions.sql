@@ -42,3 +42,27 @@ begin
    raise exception 'tenant B claim crossed into tenant A data';
  end if;
 end $tenant_test$;
+
+-- Semantic-memory IDs can also be reused across tenants, and search RPC
+-- results are constrained by the authenticated tenant argument.
+with shared as (select gen_random_uuid() as id)
+insert into public.content_memory(id,tenant_id,brand,title,summary,status,published_at,embedding)
+select shared.id,tenant.tenant_id,'Shared Brand','Tenant record','Scoped memory','published',now(),array_fill(0::real,ARRAY[1536])::vector
+from shared cross join (values('tenant-a'),('tenant-b')) as tenant(tenant_id);
+
+do $memory_tenant_test$
+declare count_a integer; count_b integer;
+begin
+ select count(*) into count_a from public.search_content_memory_for_tenant(array_fill(0::real,ARRAY[1536])::vector,'tenant-a','Shared Brand');
+ select count(*) into count_b from public.search_content_memory_for_tenant(array_fill(0::real,ARRAY[1536])::vector,'tenant-b','Shared Brand');
+ if count_a<>1 or count_b<>1 then raise exception 'tenant-filtered semantic memory search leaked or lost records'; end if;
+end $memory_tenant_test$;
+
+insert into public.security_audit_events(tenant_id,action,method,path)
+values('tenant-a','request.accepted','GET','/v1/tasks'),('tenant-b','scope.denied','POST','/v1/tasks');
+do $audit_tenant_test$
+begin
+ if (select count(*) from public.security_audit_events where tenant_id='tenant-a')<>1 then
+  raise exception 'tenant audit event isolation failed';
+ end if;
+end $audit_tenant_test$;
