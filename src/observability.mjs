@@ -166,7 +166,7 @@ export class OtlpMetricsExporter {
     metrics.push(gauge("eleanor_slo_sampled_requests","Requests in the rolling SLO window.",slo.sampledRequests,"{request}"));
     metrics.push(gauge("eleanor_slo_availability_target","Configured rolling availability SLO target.",slo.availabilityTarget));
     metrics.push(gauge("eleanor_slo_latency_p95_ms","Rolling p95 HTTP request latency in milliseconds.",slo.p95Ms,"ms"));
-    metrics.push(gauge("eleanor_slo_latency_target_ms","Configured rolling p95 latency target in milliseconds.",slo.latencyTargetMs,"ms"));
+    metrics.push(gauge("eleanor_slo_latency_target_ms","Configured rolling p95 latency target in milliseconds.",slo.latencyTargetMs,"ms"));}
     if(typeof observability.snapshot==="function"&&typeof observability.prometheus==="function"&&typeof observability.recordRequest!=="function"){
       const fleet=observability.snapshot(),fleetCounter=(name,description,points)=>({name,description,unit:"{task}",sum:{dataPoints:points,aggregationTemporality:2,isMonotonic:true}});
       const point=(value,attributes=[])=>({attributes:[{key:"scope",value:{stringValue:"all"}},...attributes],startTimeUnixNano:start,timeUnixNano:now,asInt:String(value)});
