@@ -251,6 +251,36 @@ const server = createServer(async (req, res) => {
       finally { activeRun = null; }
     }
     if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: queueStore ? await queueStore.listEvents({limit:200,tenantId:req.tenantId}) : orchestrator.events(200) });
+    if (req.method === "GET" && url.pathname === "/v1/ops/queue") {
+      if (!queueStore) return send(res, 503, { error:"Configure Supabase for durable queue observability." });
+      const now = Date.now();
+      const staleAfterSeconds = Math.max(15, Math.min(3600, Number(process.env.WORKER_STALE_SECONDS || 60)));
+      const [tasks, events, workers] = await Promise.all([
+        queueStore.listTasks({limit:1000,tenantId:req.tenantId}),
+        queueStore.listEvents({limit:1000,tenantId:req.tenantId}),
+        queueStore.listWorkerHeartbeats({tenantId:req.tenantId,limit:200})
+      ]);
+      const taskCounts = Object.fromEntries(["queued","running","completed","failed","blocked"].map(status=>[status,tasks.filter(task=>task.status===status).length]));
+      const oldestQueued = tasks.filter(task=>task.status==="queued").reduce((oldest,task)=>{const stamp=Date.parse(task.created_at||"");return Number.isFinite(stamp)&&(!oldest||stamp<oldest)?stamp:oldest;},null);
+      const staleWorkers = new Set(workers.filter(worker=>{const stamp=Date.parse(worker.last_seen_at);return !Number.isFinite(stamp)||(now-stamp)/1000>staleAfterSeconds;}).map(worker=>worker.worker_id));
+      const stalledTasks = tasks.filter(task=>task.status==="running"&&((Number.isFinite(Date.parse(task.lease_expires_at||""))&&Date.parse(task.lease_expires_at)<=now)||staleWorkers.has(task.lease_owner))).map(task=>{
+        const expired=Number.isFinite(Date.parse(task.lease_expires_at||""))&&Date.parse(task.lease_expires_at)<=now;
+        return {taskId:task.id,skill:task.skill,workerId:task.lease_owner||null,leaseExpiresAt:task.lease_expires_at||null,reason:expired?"lease-expired": "worker-heartbeat-stale",recoveryEligible:expired};
+      });
+      const eventTime = event => Date.parse(event.created_at||"");
+      const completed = events.filter(event=>event.event_type==="task.completed");
+      const failed = events.filter(event=>event.event_type==="task.failed");
+      const countSince = (items,ms)=>items.filter(event=>{const stamp=eventTime(event);return Number.isFinite(stamp)&&stamp>=now-ms;}).length;
+      const expiredLeases = tasks.filter(task=>task.status==="running"&&Number.isFinite(Date.parse(task.lease_expires_at||""))&&Date.parse(task.lease_expires_at)<=now).length;
+      return send(res,200,{
+        generatedAt:new Date(now).toISOString(),
+        tenantId:req.tenantId,
+        queue:{total:tasks.length,byStatus:taskCounts,oldestQueuedAt:oldestQueued?new Date(oldestQueued).toISOString():null,oldestQueuedAgeSeconds:oldestQueued?Math.max(0,Math.floor((now-oldestQueued)/1000)):0},
+        throughput:{completedLastHour:countSince(completed,3600000),completedLast24Hours:countSince(completed,86400000),failedLast24Hours:countSince(failed,86400000)},
+        recovery:{expiredLeases,policy:"Expired leases are reclaimed transactionally by the next eligible worker claim; max-attempt leases are failed by the claim RPC."},
+        stalledTasks
+      });
+    }
     if (req.method === "GET" && url.pathname === "/v1/ops/workers") {
       if (!queueStore) return send(res, 503, { error:"Configure Supabase for durable worker observability." });
       const staleAfterSeconds = Math.max(15, Math.min(3600, Number(process.env.WORKER_STALE_SECONDS || 60)));
