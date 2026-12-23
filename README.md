@@ -42,7 +42,7 @@ Configure the service before production use:
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: enables persistent pgvector storage.
 - `PORT`: defaults to 8787.
 
-Apply `migrations/001_pgvector.sql` to a Supabase project before enabling persistent memory. The migration currently uses 1,536-dimensional embeddings; use a matching embedding model/output dimension. The current Supabase adapter persists semantic memory only: agent, task, and event state remains process-local and is lost on restart.
+Apply `migrations/001_pgvector.sql` and `migrations/002_orchestration_state.sql` to a Supabase project before enabling persistent memory and orchestration state. The vector migration uses 1,536-dimensional embeddings; use a matching embedding model/output dimension. With Supabase configured, agents, tasks, and events are saved as a versioned JSONB snapshot in `orchestration_state`; interrupted running tasks are re-queued on restore when retry attempts remain. Without Supabase, orchestration state remains process-local.
 
 ## API
 
@@ -55,9 +55,13 @@ Apply `migrations/001_pgvector.sql` to a Supabase project before enabling persis
 - `GET /v1/events` — inspect the execution event log.
 - `GET /v1/metrics` — inspect live task-state counts, agent activity, registered skills, and storage mode.
 
-Authenticated endpoints require `Authorization: Bearer <SUPER_INTELLIGENCE_API_KEY>`. In-memory mode is for local development and loses records on restart. The current task queue and event log are also process-local, including when Supabase memory storage is enabled. The authenticated metrics endpoint makes this limitation visible by reporting the active storage mode and live in-process task/agent counts; it is operational telemetry, not durable monitoring. Production should use Supabase and keep the service-role key server-side only.
+Authenticated endpoints require `Authorization: Bearer <SUPER_INTELLIGENCE_API_KEY>`. Without Supabase, memory and orchestration state are ephemeral. The authenticated metrics endpoint reports the active storage modes and live task/agent counts; it is operational telemetry, not durable monitoring. Production should use Supabase and keep the service-role key server-side only.
 
-## Operations\n\nSee [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment prerequisites, storage-mode limits, monitoring guidance, and the release checklist.\n\n## Important boundaries
+## Operations
+
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment prerequisites, storage-mode limits, monitoring guidance, and the release checklist.
+
+## Important boundaries
 
 This repository provides an execution foundation, not a self-modifying unrestricted agent. Skills are explicitly registered code; the coordinator does not execute arbitrary model-generated code. Provider credentials, database provisioning, deployment, and external model connections must be configured separately.
 
