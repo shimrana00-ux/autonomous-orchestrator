@@ -36,7 +36,7 @@ test("production smoke verifies persistent health, authenticated metrics, and au
  };
  const result=await verifyProduction({baseUrl:"https://api.example.com/",token:"production-smoke-token-at-least-24-chars",fetchImpl});
  assert.deepEqual(result,{health:"passed",metrics:"passed",audit:"passed"});
- assert.equal(calls.length,3);
+ assert.equal(calls.length,4);
  assert.equal(calls[0].options.headers.Authorization,undefined);
  assert.equal(calls[1].options.headers.Authorization,"Bearer production-smoke-token-at-least-24-chars");
  assert.equal(calls[2].options.headers.Authorization,"Bearer production-smoke-token-at-least-24-chars");
