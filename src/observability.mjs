@@ -94,7 +94,7 @@ function redactLogValue(value,key="") {
 
 export class OtlpLogsExporter {
   constructor({endpoint=process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT||process.env.OTEL_EXPORTER_OTLP_ENDPOINT||"",headers=process.env.OTEL_EXPORTER_OTLP_HEADERS||"",serviceName="eleanor-ridge-super-intelligence",environment=process.env.NODE_ENV||"production",instanceId=randomUUID(),fetchImpl=fetch,now=()=>Date.now(),timeoutMs=5000,maxQueue=10000}={}) {
-    this.endpoint=String(endpoint).trim().replace(/\\/$/,"");
+    this.endpoint=String(endpoint).trim().replace(/\/$/,"");
     this.headers=Object.fromEntries(String(headers).split(",").map(part=>part.trim()).filter(Boolean).map(part=>{const index=part.indexOf("=");return index>0?[part.slice(0,index).trim(),part.slice(index+1).trim()]:["",""]}).filter(([key])=>key));
     this.serviceName=serviceName;this.environment=environment;this.instanceId=instanceId;this.fetch=fetchImpl;this.now=now;this.timeoutMs=timeoutMs;this.maxQueue=Math.max(64,Math.min(50000,maxQueue));this.records=[];this.timer=null;this.inFlight=null;this.lastSuccessAt=null;this.lastError=null;this.exportFailures=0;this.droppedRecords=0;
   }
