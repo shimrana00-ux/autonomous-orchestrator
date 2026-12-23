@@ -82,6 +82,7 @@ begin
     select id from public.orchestration_tasks
     where (status = 'queued' or (status = 'running' and lease_expires_at < now()))
       and attempts < max_attempts
+      and exists (select 1 from public.orchestration_agents worker where worker.id=p_worker_id and worker.status='active' and skill=any(worker.skills))
       and not exists (
         select 1 from unnest(depends_on) dependency_id
         left join public.orchestration_tasks dependency on dependency.id = dependency_id
