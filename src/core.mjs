@@ -206,7 +206,7 @@ export class AgentOrchestrator {
           try {
             await this.#notifyStateChange();
             const skill = this.registry.get(task.skill);
-            task.result = await skill.handler(structuredClone(task.input), { taskId: task.id, agent: { id: agent.id, role: agent.role } });
+            task.result = await skill.handler(structuredClone(task.input), { taskId: task.id, traceId:task.traceId, agent: { id: agent.id, role: agent.role } });
             task.status = "completed"; task.error = null;
             this.#event("task.completed", { id: task.id, traceId:task.traceId, agentId: agent.id });
           } catch (error) {
