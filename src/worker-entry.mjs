@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 import { WorkerRuntime } from "./worker.mjs";
+import { buildWorkerPool } from "./worker-pool.mjs";
 
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required to run a durable worker.");
@@ -60,17 +61,23 @@ registry.register("reasoning.synthesize", {
   }
 });
 
-const worker = new WorkerRuntime({
-  queue, registry, tenantId,
-  workerId: process.env.WORKER_ID || `worker-${randomUUID()}`,
-  leaseSeconds: Number(process.env.WORKER_LEASE_SECONDS || 60),
-  pollIntervalMs: Number(process.env.WORKER_POLL_INTERVAL_MS || 1500),
-  heartbeatIntervalMs: Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS || 15000)
+const poolSize = Number(process.env.WORKER_CONCURRENCY || 1);
+const baseWorkerId = process.env.WORKER_ID || `worker-${randomUUID()}`;
+const workers = buildWorkerPool({
+  size: poolSize,
+  workerId: baseWorkerId,
+  createWorker: workerId => new WorkerRuntime({
+    queue, registry, tenantId, workerId,
+    leaseSeconds: Number(process.env.WORKER_LEASE_SECONDS || 60),
+    pollIntervalMs: Number(process.env.WORKER_POLL_INTERVAL_MS || 1500),
+    heartbeatIntervalMs: Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS || 15000)
+  })
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
-    worker.stop();
-    process.stdout.write(`Received ${signal}; worker will stop after the current task.\\n`);
+    for (const worker of workers) worker.stop();
+    process.stdout.write(`Received ${signal}; ${workers.length} worker slots are draining.\\n`);
   });
 }
-await worker.start();
+process.stdout.write(`Starting ${workers.length} worker slot(s) for tenant ${tenantId}.\\n`);
+await Promise.all(workers.map(worker => worker.start()));
