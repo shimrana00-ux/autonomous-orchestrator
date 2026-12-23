@@ -62,3 +62,9 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: OTEL_METRIC_EXPORT_INTERVAL_MS
+        value: "15000"
