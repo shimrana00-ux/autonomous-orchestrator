@@ -12,8 +12,6 @@ datasources:
     type: alertmanager
     access: proxy
     url: http://alertmanager:9093
-    jsonData:
-      implementation: prometheus
     editable: false
   - name: Tempo
     uid: tempo
