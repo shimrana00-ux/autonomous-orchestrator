@@ -45,7 +45,9 @@ export class Observability {
   #routes=new Map();
   #totals={requests:0,errors:0,serverErrors:0,aborted:0};
   constructor({now=()=>Date.now(),sloTarget=0.999,latencyTargetMs=1000,windowMs=SLO_WINDOW_MS}={}) {
-    if(!Number.isFinite(sloTarget)||sloTarget<=0||sloTarget>=1)throw new RangeError("SLO availability target must be greater than 0 and less than 1.");\n    if(!Number.isFinite(latencyTargetMs)||latencyTargetMs<=0||!Number.isFinite(windowMs)||windowMs<1000)throw new RangeError("SLO latency target and window must be positive.");\n    this.now=now;this.sloTarget=sloTarget;this.latencyTargetMs=latencyTargetMs;this.windowMs=windowMs;
+    if(!Number.isFinite(sloTarget)||sloTarget<=0||sloTarget>=1)throw new RangeError("SLO availability target must be greater than 0 and less than 1.");
+    if(!Number.isFinite(latencyTargetMs)||latencyTargetMs<=0||!Number.isFinite(windowMs)||windowMs<1000)throw new RangeError("SLO latency target and window must be positive.");
+    this.now=now;this.sloTarget=sloTarget;this.latencyTargetMs=latencyTargetMs;this.windowMs=windowMs;
   }
   recordRequest({method="GET",route="/",status=500,durationMs=0,aborted=false,traceId=null}={}) {
     const now=this.now(),safeMethod=/^[A-Z]{1,12}$/.test(method)?method:"OTHER",safeRoute=normalizeRoute(route);
