@@ -874,10 +874,10 @@
         "uid": "tempo"
       },
       "gridPos": {
-        "x": 0,
-        "y": 58,
+        "h": 10,
         "w": 24,
-        "h": 10
+        "x": 0,
+        "y": 38
       },
       "targets": [
         {
@@ -893,6 +893,35 @@
       "options": {
         "showSpanBar": true,
         "spanBar": {}
+      }
+    },
+    {
+      "id": 21,
+      "type": "logs",
+      "title": "Centralized API and worker logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 48
+      },
+      "targets": [
+        {
+          "expr": "{service_name=~\"eleanor-ridge-.*\"}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
       }
     }
   ],
@@ -959,5 +988,5 @@
   "timezone": "browser",
   "title": "Eleanor Ridge — Enterprise Observability",
   "uid": "eleanor-ridge-observability",
-  "version": 3
+  "version": 4
 }
