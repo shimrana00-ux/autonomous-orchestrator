@@ -864,6 +864,36 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 20,
+      "type": "traces",
+      "title": "Distributed execution traces",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{ resource.service.name =~ \"eleanor-ridge-.*\" }",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showSpanBar": true,
+        "spanBar": {}
+      }
     }
   ],
   "refresh": "15s",
@@ -929,5 +959,5 @@
   "timezone": "browser",
   "title": "Eleanor Ridge — Enterprise Observability",
   "uid": "eleanor-ridge-observability",
-  "version": 2
+  "version": 3
 }
