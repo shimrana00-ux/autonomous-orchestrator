@@ -29,7 +29,7 @@ function traceAttribute(key,value){
 
 export class OtlpTraceExporter {
   constructor({endpoint=process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT||process.env.OTEL_EXPORTER_OTLP_ENDPOINT||"",headers=process.env.OTEL_EXPORTER_OTLP_HEADERS||"",serviceName="eleanor-ridge-super-intelligence",environment=process.env.NODE_ENV||"production",instanceId=randomUUID(),fetchImpl=fetch,now=()=>Date.now(),logger=createStructuredLogger(),timeoutMs=5000,maxQueue=2048}={}){
-    this.endpoint=String(endpoint).trim().replace(/\\/$/,"");this.headers=Object.fromEntries(String(headers).split(",").map(part=>part.trim()).filter(Boolean).map(part=>{const index=part.indexOf("=");return index>0?[part.slice(0,index).trim(),part.slice(index+1).trim()]:["",""]}).filter(([key])=>key));
+    const endpointValue=String(endpoint).trim();this.endpoint=endpointValue.endsWith("/")?endpointValue.slice(0,-1):endpointValue;this.headers=Object.fromEntries(String(headers).split(",").map(part=>part.trim()).filter(Boolean).map(part=>{const index=part.indexOf("=");return index>0?[part.slice(0,index).trim(),part.slice(index+1).trim()]:["",""]}).filter(([key])=>key));
     this.serviceName=serviceName;this.environment=environment;this.instanceId=instanceId;this.fetch=fetchImpl;this.now=now;this.logger=logger;this.timeoutMs=timeoutMs;this.maxQueue=Math.max(64,Math.min(10000,maxQueue));this.spans=[];this.timer=null;this.inFlight=null;this.lastSuccessAt=null;this.lastError=null;this.exportFailures=0;this.droppedSpans=0;
   }
   get enabled(){return Boolean(this.endpoint);}
