@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "../src/adapters.mjs";
+import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "../src/adapters.mjs";
 
 test("Supabase orchestration adapter loads and saves the versioned snapshot", async () => {
   const calls = [];
@@ -99,4 +99,17 @@ test("dead-letter adapter scopes listing and replay to tenant and sends operator
  assert.equal(replay.status,"queued");
  assert.match(calls[1].url,/rpc\/replay_orchestration_dead_letter_for_tenant/);
  assert.deepEqual(JSON.parse(calls[1].options.body),{p_tenant_id:"tenant-a",p_dead_letter_id:71,p_requested_by:"operator-7"});
+});
+
+test("model adapters forward W3C trace context without exposing credentials",async()=>{
+ const calls=[];
+ const fetchImpl=async(url,options)=>{calls.push({url,options});return Response.json({data:[{embedding:[1,0]}],choices:[{message:{content:"ok"}}],model:"test-model",usage:{total_tokens:2}});};
+ const embedding=new OpenAICompatibleEmbeddings({apiKey:"provider-secret",fetchImpl});
+ const chat=new OpenAICompatibleChat({apiKey:"provider-secret",fetchImpl});
+ await embedding.embed("hello",{traceId:"0123456789abcdef0123456789abcdef"});
+ await chat.complete({system:"safe",user:"hello",traceId:"0123456789abcdef0123456789abcdef"});
+ assert.match(calls[0].options.headers.traceparent,/^00-0123456789abcdef0123456789abcdef-[0-9a-f]{16}-01$/);
+ assert.match(calls[1].options.headers.traceparent,/^00-0123456789abcdef0123456789abcdef-[0-9a-f]{16}-01$/);
+ assert.equal(calls[0].options.headers.Authorization,"Bearer provider-secret");
+ assert.equal(calls[1].options.headers.Authorization,"Bearer provider-secret");
 });
