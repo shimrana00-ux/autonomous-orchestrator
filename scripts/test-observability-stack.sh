@@ -8,6 +8,8 @@ paths = %w[
   observability/prometheus.yml
   observability/alerts.yml
   observability/alertmanager.yml
+  observability/alertmanager-notifications.yml
+  docker-compose.alerting.yml
   observability/grafana/provisioning/datasources/datasources.yml
   observability/grafana/provisioning/dashboards/dashboards.yml
   docker-compose.observability.yml
@@ -19,6 +21,19 @@ abort "Collector must export Prometheus metrics" unless collector.dig("exporters
 prometheus = parsed.fetch("observability/prometheus.yml")
 abort "Prometheus must scrape the collector" unless prometheus.dig("scrape_configs", 0, "static_configs", 0, "targets").include?("otel-collector:9464")
 abort "Prometheus must load alert rules" unless prometheus.fetch("rule_files").include?("/etc/prometheus/alerts.yml")
+notifications = parsed.fetch("observability/alertmanager-notifications.yml")
+notification_routes = notifications.dig("route", "routes") || []
+abort "Critical alerts must route to secure webhook" unless notification_routes.any? { |route| route["receiver"] == "secure-webhook" && route["matchers"].to_a.include?('severity="critical"') }
+abort "Warning alerts must retain dashboard routing" unless notification_routes.any? { |route| route["receiver"] == "dashboard-only" && route["matchers"].to_a.include?('severity="warning"') }
+webhook = notifications.fetch("receivers").find { |receiver| receiver["name"] == "secure-webhook" }&.dig("webhook_configs", 0)
+abort "Secure webhook must read its URL from a mounted secret file" unless webhook&.fetch("url_file", nil) == "/run/secrets/alertmanager_webhook_url"
+abort "Resolved alerts must be delivered" unless webhook&.fetch("send_resolved", false) == true
+alerting_overlay = parsed.fetch("docker-compose.alerting.yml")
+abort "Alerting overlay must mount a caller-provided secret file" unless alerting_overlay.dig("services", "alertmanager", "volumes").any? { |mount| mount.include?("ALERTMANAGER_WEBHOOK_URL_FILE") }
+rules = parsed.fetch("observability/alerts.yml").fetch("groups").flat_map { |group| group.fetch("rules") }.map { |rule| rule.fetch("alert") }
+%w[EleanorRidgeWorkerTaskFailures EleanorRidgeWorkerHeartbeatStale EleanorRidgeWorkerHeartbeatFailures EleanorRidgeWorkerQueueBacklog EleanorRidgeWorkerQueueWaitCritical EleanorRidgeWorkerLeaseRenewalFailures].each do |name|
+  abort "Missing worker alert rule: #{name}" unless rules.include?(name)
+end
 compose = parsed.fetch("docker-compose.observability.yml")
 %w[otel-collector prometheus alertmanager grafana].each do |service|
   abort "Missing observability service: #{service}" unless compose.fetch("services").key?(service)
@@ -54,6 +69,11 @@ compose=(docker compose -p er-observability-ci -f docker-compose.observability.y
 cleanup(){ "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 "${compose[@]}" config --quiet
+alerting_secret="$(mktemp)"
+printf '%s' 'https://alerts.example.invalid/ci' > "$alerting_secret"
+ALERTMANAGER_WEBHOOK_URL_FILE="$alerting_secret" docker compose -p er-alerting-config-ci -f docker-compose.observability.yml -f docker-compose.alerting.yml config --quiet
+docker run --rm -v "$PWD/observability/alertmanager-notifications.yml:/etc/alertmanager/config.yml:ro" -v "$alerting_secret:/run/secrets/alertmanager_webhook_url:ro" prom/alertmanager:v0.28.1 amtool check-config /etc/alertmanager/config.yml
+rm -f "$alerting_secret"
 "${compose[@]}" up -d
 
 wait_url(){
