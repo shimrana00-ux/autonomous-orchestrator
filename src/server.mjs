@@ -130,9 +130,12 @@ const server = createServer(async (req, res) => {
       registeredSkills: registry.list().map(skill => skill.name)
     });
   }
+  const sourceIp=req.socket.remoteAddress || "unknown";
   const credential = security.authenticate(req);
   if (!credential) {
+    const failedAuthRate=security.allowRateLimit("unauth:"+sourceIp);
     recordAudit({tenantId:null,action:"auth.denied",method:req.method,path:url.pathname});
+    if (!failedAuthRate.allowed) return send(res,429,{error:"Authentication rate limit exceeded."});
     return send(res,401,{error:"Unauthorized. Provide a valid bearer token."});
   }
   const scope = requiredScope(req.method,url.pathname);
@@ -140,7 +143,7 @@ const server = createServer(async (req, res) => {
     security.record({tenantId:credential.tenantId,action:"scope.denied",method:req.method,path:url.pathname,requiredScope:scope});
     return send(res,403,{error:"Forbidden. The credential lacks the required permission.",requiredScope:scope});
   }
-  const rate = security.allowRateLimit(credential.tenantId+":"+(req.socket.remoteAddress || "unknown"));
+  const rate = security.allowRateLimit(credential.tenantId+":"+sourceIp);
   res.setHeader("x-ratelimit-limit",String(Number(process.env.API_RATE_LIMIT_PER_MINUTE || 120)));
   res.setHeader("x-ratelimit-remaining",String(rate.remaining));
   res.setHeader("x-ratelimit-reset",String(Math.ceil(rate.resetAt/1000)));
