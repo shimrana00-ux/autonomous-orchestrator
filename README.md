@@ -127,3 +127,8 @@ docker compose -f docker-compose.observability.yml up -d
 Configure the API with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` when it runs on the same host. Containers on the Compose network use `http://otel-collector:4318`. Remote services must use private networking or a TLS-protected collector endpoint; never expose the unauthenticated receiver publicly. Monitoring interfaces bind to localhost by default.
 
 See [Operations and deployment](docs/OPERATIONS.md#external-telemetry-opentelemetry-prometheus-grafana-and-alert-history) for service ports, secret configuration, alert routing, retention, backups, and production limitations. Validate the stack with `bash scripts/test-observability-stack.sh`.
+
+
+## Worker-fleet observability
+
+Durable worker processes can export OTLP/HTTP metrics to the same collector as the API. Worker series identify themselves as `eleanor-ridge-worker` and include task lifecycle totals, in-flight work, queue-wait and execution histograms, heartbeat health, lease-renewal failures, and provider circuit denials. Configure `OTEL_EXPORTER_OTLP_ENDPOINT` (or the metrics-specific endpoint) and optional collector headers in the worker runtime secret manager; leave them unset to disable export. See [Worker-fleet telemetry](docs/OPERATIONS.md#worker-fleet-telemetry) for metric scope and cardinality limits.
