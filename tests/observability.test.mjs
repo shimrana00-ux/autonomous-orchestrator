@@ -131,3 +131,14 @@ test("OTLP aggregate counters include traffic beyond the bounded per-route label
  assert.equal(histogram.count,"250");
  assert.equal(histogram.bucketCounts.reduce((sum,count)=>sum+Number(count),0),250);
 });
+
+
+test("worker fleet telemetry exports bounded task, heartbeat, lease, circuit, and latency metrics",async()=>{
+ const {WorkerFleetObservability}=await import("../src/observability.mjs");
+ let now=1_700_000_000_000;const fleet=new WorkerFleetObservability({now:()=>now,maxSkills:2});
+ fleet.recordHeartbeat(true);fleet.recordClaim("memory.search",120);fleet.recordTask("completed","memory.search",340);fleet.recordClaim("reasoning.synthesize",20);fleet.recordTask("failed","reasoning.synthesize",800);fleet.recordLeaseRenewalFailure();fleet.recordCircuitDenied();fleet.recordHeartbeat(false);now+=5000;
+ const snapshot=fleet.snapshot();assert.equal(snapshot.inFlight,0);assert.equal(snapshot.totals.claimed,2);assert.equal(snapshot.totals.completed,1);assert.equal(snapshot.totals.failed,1);assert.equal(snapshot.totals.heartbeatFailure,1);assert.equal(snapshot.totals.leaseRenewalFailures,1);assert.equal(snapshot.totals.circuitDenied,1);assert.equal(snapshot.queueWait.count,2);assert.equal(snapshot.execution.count,2);
+ const exposition=fleet.prometheus();assert.match(exposition,/eleanor_worker_tasks_total\\{outcome="completed"\\} 1/);assert.match(exposition,/eleanor_worker_execution_duration_ms_count 2/);assert.ok(exposition.includes("\\n"));
+ const exporter=new OtlpMetricsExporter({endpoint:"http://collector:4318",serviceName:"eleanor-ridge-worker",instanceId:"worker-fleet-test",now:()=>now});
+ const metrics=exporter.payload(fleet).resourceMetrics[0].scopeMetrics[0].metrics;assert.ok(metrics.some(m=>m.name==="eleanor_worker_tasks"));assert.ok(metrics.some(m=>m.name==="eleanor_worker_in_flight_tasks"));assert.ok(metrics.some(m=>m.name==="eleanor_worker_queue_wait_duration_ms"));assert.ok(metrics.some(m=>m.name==="eleanor_worker_execution_duration_ms"));
+});
