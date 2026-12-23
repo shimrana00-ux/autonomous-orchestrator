@@ -1,0 +1,52 @@
+services:
+  - type: web
+    name: eleanor-ridge-super-intelligence-api
+    runtime: docker
+    plan: 0.5c-512mb
+    region: ohio
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    maxShutdownDelaySeconds: 120
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: TENANT_API_KEYS
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+
+  - type: worker
+    name: eleanor-ridge-super-intelligence-worker
+    runtime: docker
+    plan: 0.5c-512mb
+    region: ohio
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerCommand: node src/worker-entry.mjs
+    autoDeployTrigger: off
+    maxShutdownDelaySeconds: 300
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TENANT_ID
+        value: eleanor-ridge
+      - key: WORKER_ID
+        value: eleanor-ridge-worker-01
+      - key: WORKER_LEASE_SECONDS
+        value: "60"
+      - key: WORKER_POLL_INTERVAL_MS
+        value: "1500"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
