@@ -153,8 +153,8 @@ revoke all on function public.claim_orchestration_task(text,integer) from public
 revoke all on function public.complete_orchestration_task(text,text,uuid,jsonb) from public, anon, authenticated;
 revoke all on function public.fail_orchestration_task(text,text,uuid,text) from public, anon, authenticated;
 grant execute on function public.claim_orchestration_task(text,integer) to service_role;
-grant execute on function public.complete_orchestration_task(text,text,jsonb) to service_role;
-grant execute on function public.fail_orchestration_task(text,text,text) to service_role;
+grant execute on function public.complete_orchestration_task(text,text,uuid,jsonb) to service_role;
+grant execute on function public.fail_orchestration_task(text,text,uuid,text) to service_role;
 
 create or replace function public.renew_orchestration_task_lease(p_task_id text, p_worker_id text, p_lease_token uuid, p_lease_seconds integer default 60)
 returns setof public.orchestration_tasks language plpgsql security definer set search_path = public as $$
