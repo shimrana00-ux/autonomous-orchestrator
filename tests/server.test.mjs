@@ -40,8 +40,13 @@ test("HTTP API authenticates agents and executes a registered memory skill", asy
   assert.match(await prometheus.text(),/eleanor_http_requests_total/);
   const agent = await fetch(base + "/v1/agents", { method:"POST", headers, body:JSON.stringify({ id:"memory-agent", role:"Memory worker", skills:["memory.write"] }) });
   assert.equal(agent.status, 201);
-  const queued = await fetch(base + "/v1/tasks", { method:"POST", headers, body:JSON.stringify({ id:"write-1", skill:"memory.write", input:{ brand:"Eleanor Ridge", title:"Semantic memory", summary:"Persistent topic recall", embedding:[1,0], status:"draft" } }) });
+  const queued = await fetch(base + "/v1/tasks", { method:"POST", headers:{...headers,traceparent:"00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"}, body:JSON.stringify({ id:"write-1", skill:"memory.write", input:{ brand:"Eleanor Ridge", title:"Semantic memory", summary:"Persistent topic recall", embedding:[1,0], status:"draft" } }) });
   assert.equal(queued.status, 202);
+  const queuedBody=await queued.json();
+  const responseTraceparent=queued.headers.get("traceparent").split("-");
+  assert.equal(responseTraceparent[1],"0123456789abcdef0123456789abcdef");
+  assert.equal(queuedBody.task.traceId,"0123456789abcdef0123456789abcdef");
+  assert.equal(queuedBody.task.traceParentSpanId,responseTraceparent[2]);
   const run = await fetch(base + "/v1/tasks/run", { method:"POST", headers });
   assert.equal(run.status, 200);
   const result = await run.json();
