@@ -3,8 +3,11 @@ set -euo pipefail
 : "${DATABASE_URL:?DATABASE_URL is required}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PSQL=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -qAt)
+MIGRATION_DIR="$(mktemp -d)"
+trap 'rm -rf "$MIGRATION_DIR"' EXIT
+bash "$ROOT/scripts/prepare-supabase-migrations.sh" "$MIGRATION_DIR"
 "${PSQL[@]}" -f "$ROOT/tests/integration/bootstrap.sql"
-for migration in "$ROOT"/migrations/001_pgvector.sql "$ROOT"/migrations/002_orchestration_state.sql "$ROOT"/migrations/003_normalized_queue.sql "$ROOT"/migrations/004_tenant_security.sql; do
+for migration in "$MIGRATION_DIR"/*.sql; do
   "${PSQL[@]}" -f "$migration"
 done
 "${PSQL[@]}" -f "$ROOT/tests/integration/assertions.sql"
