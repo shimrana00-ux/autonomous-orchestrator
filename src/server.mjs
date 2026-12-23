@@ -58,6 +58,7 @@ registry.register("reasoning.synthesize", {
   }
 });
 const orchestrator = new AgentOrchestrator({ registry, maxConcurrency: Number(process.env.AGENT_MAX_CONCURRENCY || 3), maxAttempts: 2, onStateChange: snapshot => persistOrchestration(snapshot) });
+if (security.tenantCount > 1 && !useSupabase) throw new Error("Multiple tenants require Supabase tenant-scoped storage; ephemeral mode is single-tenant only.");
 const ready = orchestrationStore ? orchestrationStore.load().then(async snapshot => { if (snapshot) { orchestrator.restoreState(snapshot); await orchestrationStore.save(orchestrator.exportState()); } }) : Promise.resolve();
 let persistenceChain = Promise.resolve();
 async function persistOrchestration(snapshot = orchestrator.exportState()) {
@@ -165,7 +166,7 @@ const server = createServer(async (req, res) => {
       const matches = await store.search({ embedding: vector, tenantId:req.tenantId, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
       return send(res, 200, { matches: matches.map(m => ({ ...m, decision: similarityDecision(Number(m.similarity)) })) });
     }
-    if (req.method === "GET" && url.pathname === "/v1/security/audit") return send(res,200,{events:security.auditEvents({limit:url.searchParams.get("limit")})});
+    if (req.method === "GET" && url.pathname === "/v1/security/audit") return send(res,200,{events:security.auditEvents({limit:url.searchParams.get("limit"),tenantId:req.tenantId})});
     if (req.method === "GET" && url.pathname === "/v1/skills") return send(res, 200, { skills: registry.list() });
     if (req.method === "POST" && url.pathname === "/v1/agents") {
       const input = await body(req);
@@ -237,7 +238,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/v1/metrics") {
       const tasks = queueStore ? await queueStore.listTasks({limit:1000,tenantId:req.tenantId}) : orchestrator.tasks();
       const taskCounts = Object.fromEntries(["queued", "running", "completed", "failed", "blocked"].map(status => [status, tasks.filter(task => task.status === status).length]));
-      const agents = queueStore ? await queueStore.listAgents() : orchestrator.agents();
+      const agents = queueStore ? await queueStore.listAgents({tenantId:req.tenantId}) : orchestrator.agents();
       const activeAgents = queueStore ? new Set(tasks.filter(task => task.status === "running" && task.lease_owner).map(task => task.lease_owner)).size : agents.filter(agent => agent.active).length;
       return send(res, 200, {
         service: "Eleanor Ridge Super Intelligence",
