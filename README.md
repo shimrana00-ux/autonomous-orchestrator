@@ -49,7 +49,7 @@ Configure the service before production use:
 - `CHAT_MODEL`: defaults to `gpt-4.1-mini`.
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: enables persistent pgvector storage.
 - `PORT`: defaults to 8787.
-- `WORKER_ID`: optional stable worker identifier.
+- `TENANT_ID`: worker tenant namespace; defaults to `eleanor-ridge`.\n- `WORKER_ID`: optional stable worker identifier.
 - `WORKER_LEASE_SECONDS`: worker lease duration (15–900 seconds; default 60).
 - `WORKER_POLL_INTERVAL_MS`: idle queue polling interval (default 1500).
 
