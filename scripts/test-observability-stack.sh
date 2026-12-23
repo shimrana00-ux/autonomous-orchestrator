@@ -112,7 +112,8 @@ node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.read
 echo "Grafana dashboard API verified."
 tempo_datasource_status="$(curl --silent --show-error --user "admin:$GF_SECURITY_ADMIN_PASSWORD" --output /tmp/er-grafana-tempo-datasource.json --write-out "%{http_code}" "http://127.0.0.1:3000/api/datasources/uid/tempo")"
 if [[ "$tempo_datasource_status" != "200" ]]; then "${compose[@]}" logs grafana >&2; echo "Grafana Tempo data source lookup returned HTTP $tempo_datasource_status." >&2; exit 1; fi
-node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-tempo-datasource.json","utf8"));if(d.type!=="tempo"||d.uid!=="tempo")process.exit(1);'
+node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-tempo-datasource.json","utf8"));if(d.type!=="tempo"||d.uid!=="tempo"){console.error("Grafana Tempo datasource mismatch",d.type,d.uid,Object.keys(d));process.exit(1);}'
+echo "Grafana Tempo data source API verified."
 
 trace_id="0123456789abcdef0123456789abcdef"
 node --input-type=module > /tmp/er-otlp-trace-fixture.json <<'NODE'
