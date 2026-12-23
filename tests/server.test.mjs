@@ -95,3 +95,29 @@ test("worker operations endpoint enforces workers:read and requires durable stor
  const queueUnavailable=await fetch(base+"/v1/ops/queue",{headers:{Authorization:`Bearer ${metricsReader}`}});
  assert.equal(queueUnavailable.status,503);
 });
+
+test("API exposes scoped Prometheus metrics and propagates W3C trace context",async t=>{
+ const port=18790,token="observability-metrics-token-at-least-24chars",limited="observability-limited-token-at-least-24chars";
+ const child=spawn(process.execPath,["src/server.mjs"],{env:{...process.env,PORT:String(port),NODE_ENV:"production",SUPER_INTELLIGENCE_API_KEY:"",TENANT_API_KEYS:JSON.stringify([{token,tenantId:"tenant-observe",scopes:["metrics:read","tasks:read","tasks:write"]},{token:limited,tenantId:"tenant-observe",scopes:["tasks:read"]}]),SUPABASE_URL:"",SUPABASE_SERVICE_ROLE_KEY:"",OPENAI_API_KEY:"",ALERT_WEBHOOK_URL:""},stdio:"ignore"});
+ t.after(()=>child.kill("SIGTERM"));
+ const base=`http://127.0.0.1:${port}`;let ready=false;
+ for(let i=0;i<50;i++){try{if((await fetch(base+"/health")).ok){ready=true;break;}}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
+ assert.equal(ready,true);
+ const traceparent="00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+ const task=await fetch(base+"/v1/tasks",{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",traceparent},body:JSON.stringify({id:"trace-api-task",skill:"memory.write",input:{brand:"Eleanor Ridge",title:"Trace test",embedding:[1]}})});
+ assert.equal(task.status,202);
+ assert.equal(task.headers.get("x-trace-id"),"0123456789abcdef0123456789abcdef");
+ assert.ok(task.headers.get("x-request-id"));
+ const body=await task.json();assert.equal(body.task.traceId,"0123456789abcdef0123456789abcdef");
+ const denied=await fetch(base+"/v1/metrics/prometheus",{headers:{Authorization:`Bearer ${limited}`}});
+ assert.equal(denied.status,403);
+ const metrics=await fetch(base+"/v1/metrics/prometheus",{headers:{Authorization:`Bearer ${token}`}});
+ assert.equal(metrics.status,200);
+ assert.match(metrics.headers.get("content-type"),/text\/plain/);
+ assert.match(await metrics.text(),/eleanor_http_requests_total/);
+ const json=await fetch(base+"/v1/metrics",{headers:{Authorization:`Bearer ${token}`}});
+ const metricsBody=await json.json();
+ assert.ok(metricsBody.slo.sampledRequests>=4);
+ assert.ok(metricsBody.http.totals.requests>=4);
+ assert.equal(typeof metricsBody.slo.availabilityMet,"boolean");
+});
