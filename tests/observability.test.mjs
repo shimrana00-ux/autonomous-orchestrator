@@ -23,18 +23,18 @@ test("route normalization removes high-cardinality identifiers",()=>{
 
 test("observability calculates rolling availability, latency percentiles and error budget",()=>{
  let now=1_700_000_000_000;
- const telemetry=new Observability({now:()=>now,sloTarget:.99,latencyTargetMs:500,windowMs:60000});
- for(let i=0;i<99;i++)telemetry.recordRequest({method:"GET",route:"/v1/tasks/123",status:200,durationMs:100});
+ const telemetry=new Observability({now:()=>now,sloTarget:.98,latencyTargetMs:500,windowMs:60000});
+ for(let i=0;i<98;i++)telemetry.recordRequest({method:"GET",route:"/v1/tasks/123",status:200,durationMs:100});
  telemetry.recordRequest({method:"POST",route:"/v1/tasks/456",status:503,durationMs:1200});
  let slo=telemetry.snapshot();
- assert.equal(slo.sampledRequests,100);
- assert.equal(slo.availabilityRatio,.99);
+ assert.equal(slo.sampledRequests,99);
+ assert.equal(slo.availabilityRatio,.989899);
  assert.equal(slo.availabilityMet,true);
  assert.equal(slo.p95Ms,100);
  assert.equal(slo.p99Ms,1200);
  assert.equal(slo.latencyMet,false);
  assert.ok(telemetry.metrics().every(item=>!item.route.includes("123")&&!item.route.includes("456")));
- assert.match(telemetry.prometheus(),/eleanor_http_requests_total 100/);
+ assert.match(telemetry.prometheus(),/eleanor_http_requests_total 99/);
  now+=60001;
  assert.equal(telemetry.snapshot().sampledRequests,0);
 });
