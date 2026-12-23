@@ -29,7 +29,7 @@ export class WorkerRuntime {
   if(!skill||!permitted){
    const retryAt=distributedPermit?.retry_at?new Date(distributedPermit.retry_at).getTime():breaker.retryAt;
    const error=!skill?new Error(`Worker does not have registered skill: ${task.skill}`):coordinationError||new CircuitOpenError(task.skill,retryAt);
-   const settled=await this.queue.failTask({taskId:task.id,workerId:this.workerId,leaseToken,tenantId:this.tenantId,error:error.message,failureClass:skill?"circuit_open":"unsupported_skill"});
+   const retryAfterSeconds=Math.max(1,Math.min(3600,Math.ceil(((retryAt??(this.clock()+5000))-this.clock())/1000)));const settled=skill&&typeof this.queue.deferTaskForCircuit==="function"?await this.queue.deferTaskForCircuit({taskId:task.id,workerId:this.workerId,leaseToken,tenantId:this.tenantId,retryAfterSeconds}):await this.queue.failTask({taskId:task.id,workerId:this.workerId,leaseToken,tenantId:this.tenantId,error:error.message,failureClass:skill?"circuit_open":"unsupported_skill"});
    this.currentTask=null;this.lastTaskId=task.id;this.lastTaskOutcome=skill?(coordinationError?"circuit-coordination-unavailable":"circuit-open"):"unsupported-skill";await this.heartbeat(this.stopping?"draining":"online");
    if(skill)this.logger.warn?.("Skill execution deferred by shared circuit breaker",{skill:task.skill,state:distributedPermit?.state??"unavailable",retryAt});
    return {claimed:true,settled:Boolean(settled),taskId:task.id,outcome:this.lastTaskOutcome};
