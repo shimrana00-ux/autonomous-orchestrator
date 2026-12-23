@@ -144,16 +144,19 @@ export class OtlpMetricsExporter {
     const routePoints=field=>[{attributes:[{key:"scope",value:{stringValue:"all"}}],startTimeUnixNano:start,timeUnixNano:now,asInt:String(aggregate[field]||0)},...routes.map(item=>{
       const [method,route]=item.route.split(" ",2);
       return {attributes:[{key:"http.request.method",value:{stringValue:method}},{key:"http.route",value:{stringValue:route}}],startTimeUnixNano:start,timeUnixNano:now,asInt:String(item[field]||0)};
-    });
+    })];
     metrics.push(counter("eleanor_http_requests","Total HTTP requests observed by this service instance.",routePoints("requests")));
     metrics.push(counter("eleanor_http_errors","HTTP responses with status 4xx or 5xx.",routePoints("errors")));
     metrics.push(counter("eleanor_http_server_errors","HTTP responses with status 5xx.",routePoints("serverErrors")));
-    const aggregateBuckets=[];let aggregatePrior=0;for(const bound of LATENCY_BUCKETS){const cumulative=aggregate.buckets[bound]||0;aggregateBuckets.push(String(Math.max(0,cumulative-aggregatePrior)));aggregatePrior=cumulative;}aggregateBuckets.push(String(Math.max(0,aggregate.requests-aggregatePrior)));\n    const histogramPoints=[{attributes:[{key:"scope",value:{stringValue:"all"}}],startTimeUnixNano:start,timeUnixNano:now,count:String(aggregate.requests),sum:aggregate.totalDurationMs,explicitBounds:LATENCY_BUCKETS,bucketCounts:aggregateBuckets},...routes.map(item=>{
+    const aggregateBuckets=[];let aggregatePrior=0;
+    for(const bound of LATENCY_BUCKETS){const cumulative=aggregate.buckets[bound]||0;aggregateBuckets.push(String(Math.max(0,cumulative-aggregatePrior)));aggregatePrior=cumulative;}
+    aggregateBuckets.push(String(Math.max(0,aggregate.requests-aggregatePrior)));
+    const histogramPoints=[{attributes:[{key:"scope",value:{stringValue:"all"}}],startTimeUnixNano:start,timeUnixNano:now,count:String(aggregate.requests),sum:aggregate.totalDurationMs,explicitBounds:LATENCY_BUCKETS,bucketCounts:aggregateBuckets},...routes.map(item=>{
       const [method,route]=item.route.split(" ",2);let prior=0;
       const bucketCounts=LATENCY_BUCKETS.map(bound=>{const cumulative=item.buckets[bound]||0;const count=Math.max(0,cumulative-prior);prior=cumulative;return String(count);});
       bucketCounts.push(String(Math.max(0,item.requests-prior)));
       return {attributes:[{key:"http.request.method",value:{stringValue:method}},{key:"http.route",value:{stringValue:route}}],startTimeUnixNano:start,timeUnixNano:now,count:String(item.requests),sum:item.totalDurationMs,explicitBounds:LATENCY_BUCKETS,bucketCounts};
-    });
+    })];
     metrics.push({name:"eleanor_http_request_duration_ms",description:"HTTP request duration distribution in milliseconds.",unit:"ms",histogram:{dataPoints:histogramPoints,aggregationTemporality:2}});
     const slo=observability.snapshot(),gauge=(name,description,value,unit="1")=>({name,description,unit,gauge:{dataPoints:[{timeUnixNano:now,asDouble:value}]}});
     metrics.push(gauge("eleanor_slo_good_requests","Requests counted as available in the rolling SLO window.",Math.round(slo.availabilityRatio*slo.sampledRequests),"{request}"));
