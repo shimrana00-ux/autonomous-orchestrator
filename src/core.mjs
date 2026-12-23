@@ -84,13 +84,13 @@ export class InMemoryMemoryStore {
 
 export class SkillRegistry {
   #skills = new Map();
-  register(name, { handler, description = "", tags = [] }) {
+  register(name, { handler, description = "", tags = [], providerKey = null }) {
     if (!name || typeof handler !== "function") throw new TypeError("Skill name and handler are required.");
     if (this.#skills.has(name)) throw new Error(`Skill already registered: ${name}`);
-    this.#skills.set(name, { handler, description, tags });
+    this.#skills.set(name, { handler, description, tags, providerKey });
   }
   get(name) { return this.#skills.get(name) ?? null; }
-  list() { return [...this.#skills.entries()].map(([name, s]) => ({ name, description: s.description, tags: s.tags })); }
+  list() { return [...this.#skills.entries()].map(([name, s]) => ({ name, description: s.description, tags: s.tags, providerKey: s.providerKey })); }
 }
 
 export class AgentOrchestrator {
