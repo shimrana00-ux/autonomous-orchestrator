@@ -32,9 +32,17 @@ export function normalizeRoute(pathname) {
   }).join("/")||"/";
 }
 
+function redactLogValue(value,key="") {
+  if(/authorization|token|secret|password|api[_-]?key|service[_-]?role/i.test(key))return "[REDACTED]";
+  if(typeof value==="string")return value.slice(0,500).replace(/\bBearer\s+[^\s,;]+/gi,"Bearer [REDACTED]").replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g,"[REDACTED]").replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,"[REDACTED]");
+  if(Array.isArray(value))return value.slice(0,50).map(item=>redactLogValue(item));
+  if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).slice(0,50).map(([name,item])=>[name,redactLogValue(item,name)]));
+  return value;
+}
+
 export function createStructuredLogger({service="eleanor-ridge-super-intelligence",write=line=>process.stdout.write(line+"\n")}={}) {
   const emit=(level,message,attributes={})=>{
-    const safeAttributes=attributes&&typeof attributes==="object"?attributes:{};
+    const safeAttributes=attributes&&typeof attributes==="object"?redactLogValue(attributes):{};
     write(JSON.stringify({timestamp:new Date().toISOString(),level,service,message:String(message).slice(0,240),...safeAttributes}));
   };
   return Object.freeze({
