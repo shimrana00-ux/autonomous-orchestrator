@@ -85,7 +85,7 @@ GitHub Actions provisions a disposable PostgreSQL 16 + pgvector service, applies
 
 The repository also includes a Render Blueprint (`render.yaml`) defining the API and durable worker as separate Ohio-region services. Render auto-deploy is disabled so the GitHub production release can apply database migrations before triggering both services for the exact approved commit. One-time Blueprint provisioning and deploy-hook secrets are documented in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
-The manually triggered **Eleanor Ridge Production Release** workflow requires a protected GitHub `production` environment. It checks successful CI for the exact main commit, applies versioned Supabase migrations, builds and publishes a non-root API image to GHCR with provenance/SBOM, then runs authenticated production health, metrics, and audit checks. The workflow does not deploy to a hosting provider; configure your runtime to pull the published image before treating a release as live.
+The manually triggered **Eleanor Ridge Production Release** workflow requires a protected GitHub `production` environment. It checks successful CI for the exact main commit, applies versioned Supabase migrations, builds and publishes a non-root API image to GHCR with provenance/SBOM, then triggers the Render API and worker deploy hooks for that exact commit, waits for persistent API health, and runs authenticated metrics and audit checks. The GHCR image is retained as an immutable release artifact; Render builds its services from the linked Git commit.
 
 ## Important boundaries
 
