@@ -103,7 +103,8 @@ const workers = buildWorkerPool({
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
-    clearInterval(queueHealthTimer);\n    for (const worker of workers) worker.stop();
+    clearInterval(queueHealthTimer);
+    for (const worker of workers) worker.stop();
     process.stdout.write(`Received ${signal}; ${workers.length} worker slots are draining.\\n`);
   });
 }
