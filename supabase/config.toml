@@ -1,0 +1,10 @@
+project_id = "eleanor-ridge-super-intelligence"
+
+[api]
+enabled = false
+
+[db]
+major_version = 16
+
+[db.migrations]
+enabled = true
