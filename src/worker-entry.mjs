@@ -64,7 +64,8 @@ const worker = new WorkerRuntime({
   queue, registry, tenantId,
   workerId: process.env.WORKER_ID || `worker-${randomUUID()}`,
   leaseSeconds: Number(process.env.WORKER_LEASE_SECONDS || 60),
-  pollIntervalMs: Number(process.env.WORKER_POLL_INTERVAL_MS || 1500)
+  pollIntervalMs: Number(process.env.WORKER_POLL_INTERVAL_MS || 1500),
+  heartbeatIntervalMs: Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS || 15000)
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
