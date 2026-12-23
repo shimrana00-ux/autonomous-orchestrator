@@ -16,12 +16,12 @@ drop index if exists public.orchestration_tasks_tenant_idempotency_idx;
 alter table public.orchestration_tasks add constraint orchestration_tasks_tenant_idempotency_key unique(tenant_id,idempotency_key);
 
 create or replace function public.log_orchestration_task_enqueue()
-returns trigger language plpgsql security definer set search_path=public as $
+returns trigger language plpgsql security definer set search_path=public as $enqueue_tenant_event$
 begin
  insert into public.orchestration_events(task_id,tenant_id,event_type,payload)
  values(new.id,new.tenant_id,'task.queued',jsonb_build_object('skill',new.skill,'depends_on',new.depends_on,'priority',new.priority));
  return new;
-end; $;
+end; $enqueue_tenant_event$;
 drop trigger if exists orchestration_task_enqueue_event on public.orchestration_tasks;
 create trigger orchestration_task_enqueue_event after insert on public.orchestration_tasks
  for each row execute function public.log_orchestration_task_enqueue();
@@ -32,8 +32,6 @@ create index if not exists orchestration_agents_tenant_idx on public.orchestrati
 create index if not exists orchestration_tasks_tenant_claim_idx on public.orchestration_tasks(tenant_id,priority desc,created_at) where status='queued';
 create index if not exists orchestration_events_tenant_created_idx on public.orchestration_events(tenant_id,created_at desc);
 
-alter table public.orchestration_tasks drop constraint if exists orchestration_tasks_idempotency_key_key;
-create unique index if not exists orchestration_tasks_tenant_idempotency_idx on public.orchestration_tasks(tenant_id,idempotency_key) where idempotency_key is not null;
 
 create or replace function public.search_content_memory_for_tenant(
   query_embedding vector(1536), filter_tenant_id text, filter_brand text,
