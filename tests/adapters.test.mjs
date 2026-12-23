@@ -58,3 +58,20 @@ test("queue adapter persists and lists audit events within one tenant",async()=>
  assert.equal(JSON.parse(calls[0].options.body).tenant_id,"tenant-a");
  assert.match(calls[1].url,/tenant_id=eq\.tenant-a/);
 });
+
+test("queue adapter upserts worker heartbeats and lists only the selected tenant",async()=>{
+ const calls=[];
+ const adapter=new SupabaseQueueAdapter({url:"https://example.supabase.co",serviceKey:"service-secret",tenantId:"tenant-a",fetchImpl:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify([{worker_id:"worker-a",tenant_id:"tenant-a",status:"busy"}]),{status:200});}});
+ const saved=await adapter.heartbeatWorker({workerId:"worker-a",tenantId:"tenant-a",status:"busy",skills:["memory.search"],currentTaskId:"task-1",lastTaskId:"task-0",lastTaskOutcome:"completed",startedAt:"2026-12-23T00:00:00.000Z"});
+ assert.equal(saved.status,"busy");
+ assert.match(calls[0].url,/orchestration_worker_heartbeats\?on_conflict=tenant_id,worker_id/);
+ const row=JSON.parse(calls[0].options.body);
+ assert.equal(row.tenant_id,"tenant-a");
+ assert.equal(row.worker_id,"worker-a");
+ assert.equal(row.current_task_id,"task-1");
+ assert.equal(row.last_task_outcome,"completed");
+ assert.equal(row.started_at,"2026-12-23T00:00:00.000Z");
+ await adapter.listWorkerHeartbeats({tenantId:"tenant-a",limit:25});
+ assert.match(calls[1].url,/tenant_id=eq\.tenant-a/);
+ assert.match(calls[1].url,/limit=25/);
+});
