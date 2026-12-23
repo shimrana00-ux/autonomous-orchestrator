@@ -57,3 +57,9 @@ test("route permissions map read, write, and worker operations to distinct scope
  assert.equal(requiredScope("POST","/v1/queue/claim"),"workers:claim");
  assert.equal(requiredScope("POST","/v1/queue/task-1/complete"),"workers:settle");
 });
+
+test("dead-letter inspection and replay require separate least-privilege scopes",()=>{
+ assert.equal(requiredScope("GET","/v1/ops/dead-letters"),"deadletters:read");
+ assert.equal(requiredScope("POST","/v1/ops/dead-letters/71/replay"),"deadletters:replay");
+ assert.equal(requiredScope("POST","/v1/ops/dead-letters"),"deadletters:read");
+});
