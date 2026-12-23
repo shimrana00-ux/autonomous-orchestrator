@@ -125,6 +125,25 @@ function validateTaskInput(input) {
   }
 }
 const server = createServer(async (req, res) => {
+  const startedAt=performance.now();
+  const trace=traceContext(req.headers);
+  req.trace=trace;
+  res.setHeader("x-request-id",trace.requestId);
+  res.setHeader("x-trace-id",trace.traceId);
+  res.setHeader("traceparent",`00-${trace.traceId}-${trace.spanId}-01`);
+  let observed=false;
+  const observe=(aborted=false)=>{
+    if(observed)return;observed=true;
+    const urlPath=normalizeRoute((req.url||"/").split("?")[0]);
+    const status=aborted?499:res.statusCode;
+    const durationMs=Number((performance.now()-startedAt).toFixed(2));
+    observability.recordRequest({method:req.method,route:urlPath,status,durationMs,aborted,traceId:trace.traceId});
+    const attributes={requestId:trace.requestId,traceId:trace.traceId,parentSpanId:trace.parentSpanId,method:req.method,route:urlPath,status,durationMs,aborted};
+    (status>=500?logger.error:status>=400?logger.warn:logger.info)(status>=500?"HTTP request failed":status>=400?"HTTP request rejected":"HTTP request completed",attributes);
+    void alertDispatcher.evaluate(observability.snapshot());
+  };
+  res.once("finish",()=>observe(false));
+  res.once("close",()=>{if(!res.writableEnded)observe(true);});
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try { await ready; } catch (error) { return send(res, 503, { error: "Persistent orchestration state could not be loaded.", detail: error.message }); }
   if (req.method === "GET" && url.pathname === "/ops") {
