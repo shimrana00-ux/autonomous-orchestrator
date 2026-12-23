@@ -1,11 +1,11 @@
 import { childTraceparent } from "./observability.mjs";
 export class OpenAICompatibleEmbeddings {
-  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.EMBEDDING_MODEL || "text-embedding-3-small", baseUrl = process.env.EMBEDDING_BASE_URL || "https://api.openai.com/v1" } = {}) {
+  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.EMBEDDING_MODEL || "text-embedding-3-small", baseUrl = process.env.EMBEDDING_BASE_URL || "https://api.openai.com/v1", fetchImpl=fetch } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for semantic embeddings.");
-    this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, "");
+    this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, ""); this.fetch=fetchImpl;
   }
   async embed(text,{traceId=null}={}) {
-    const response = await fetch(`${this.baseUrl}/embeddings`, {
+    const response = await this.fetch(`${this.baseUrl}/embeddings`, {
       method: "POST", headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(childTraceparent(traceId)?{traceparent:childTraceparent(traceId)}:{}) },
       body: JSON.stringify({ model: this.model, input: text })
     });
@@ -40,12 +40,12 @@ export class SupabaseMemoryAdapter {
 
 
 export class OpenAICompatibleChat {
-  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.CHAT_MODEL || "gpt-4.1-mini", baseUrl = process.env.CHAT_BASE_URL || "https://api.openai.com/v1" } = {}) {
+  constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.CHAT_MODEL || "gpt-4.1-mini", baseUrl = process.env.CHAT_BASE_URL || "https://api.openai.com/v1", fetchImpl=fetch } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for model reasoning.");
-    this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, "");
+    this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, ""); this.fetch=fetchImpl;
   }
   async complete({ system, user, temperature = 0.2, maxTokens = 1200, traceId = null }) {
-    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+    const response = await this.fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(childTraceparent(traceId)?{traceparent:childTraceparent(traceId)}:{}) },
       body: JSON.stringify({
