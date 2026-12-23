@@ -74,8 +74,8 @@ begin
   update public.orchestration_tasks task
   set status='blocked', error='A required dependency is missing or did not complete.', updated_at=now()
   where task.status='queued' and exists (
-    select 1 from unnest(task.depends_on) dependency_id
-    left join public.orchestration_tasks dependency on dependency.id=dependency_id
+    select 1 from unnest(task.depends_on) as deps(dependency_id)
+    left join public.orchestration_tasks dependency on dependency.id=deps.dependency_id
     where dependency.id is null or dependency.status in ('failed','blocked')
   );
   with candidate as (
@@ -84,8 +84,8 @@ begin
       and attempts < max_attempts
       and exists (select 1 from public.orchestration_agents worker where worker.id=p_worker_id and worker.status='active' and skill=any(worker.skills))
       and not exists (
-        select 1 from unnest(depends_on) dependency_id
-        left join public.orchestration_tasks dependency on dependency.id = dependency_id
+        select 1 from unnest(orchestration_tasks.depends_on) as deps(dependency_id)
+        left join public.orchestration_tasks dependency on dependency.id = deps.dependency_id
         where dependency.id is null or dependency.status <> 'completed'
       )
     order by priority desc, created_at asc
@@ -171,3 +171,15 @@ begin
 end; $$;
 revoke all on function public.renew_orchestration_task_lease(text,text,uuid,integer) from public, anon, authenticated;
 grant execute on function public.renew_orchestration_task_lease(text,text,uuid,integer) to service_role;
+
+create or replace function public.log_orchestration_task_enqueue()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+  insert into public.orchestration_events(task_id,event_type,payload)
+  values (new.id,'task.queued',jsonb_build_object('skill',new.skill,'depends_on',new.depends_on,'priority',new.priority));
+  return new;
+end; $$;
+drop trigger if exists orchestration_task_enqueue_event on public.orchestration_tasks;
+create trigger orchestration_task_enqueue_event after insert on public.orchestration_tasks
+for each row execute function public.log_orchestration_task_enqueue();
+revoke all on function public.log_orchestration_task_enqueue() from public, anon, authenticated;
