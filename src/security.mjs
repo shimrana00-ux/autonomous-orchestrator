@@ -71,7 +71,7 @@ export function requiredScope(method,path) {
   if (/^\/v1\/ops\/dead-letters\/\d+\/replay$/.test(path)) return "deadletters:replay";
   if (path==="/v1/ops/workers") return "workers:read";
   if (path==="/v1/ops/queue") return "metrics:read";
-  if (path==="/v1/metrics") return "metrics:read";
+  if (path==="/v1/metrics" || path==="/v1/metrics/prometheus") return "metrics:read";
   if (path==="/v1/events") return "audit:read";
   if (path==="/v1/skills" || path==="/v1/agents" || path==="/v1/tasks") {
     if (method==="GET") return path==="/v1/agents"?"agents:read":path==="/v1/tasks"?"tasks:read":"agents:read";
