@@ -34,15 +34,67 @@ import fs from "node:fs";
 const dashboard=JSON.parse(fs.readFileSync("observability/grafana/dashboards/eleanor-ridge-overview.json","utf8"));
 if(dashboard.uid!=="eleanor-ridge-observability")throw new Error("Grafana dashboard UID missing");
 const titles=dashboard.panels.map(panel=>panel.title);
-for(const title of ["API requests / second","5xx error rate","Aggregated rolling availability","p95 API latency","Active alerts and recent state"])if(!titles.includes(title))throw new Error("Missing Grafana panel: "+title);
+for(const title of ["API requests / second","5xx error rate","Aggregated rolling availability","p95 API latency","Active alerts and recent state","Alert firing history (Prometheus retention: 30 days)"])if(!titles.includes(title))throw new Error("Missing Grafana panel: "+title);
 if(!dashboard.panels.some(panel=>panel.type==="alertlist"))throw new Error("Grafana active alert panel missing");
-if(!dashboard.panels.some(panel=>panel.type==="state-timeline"&&panel.title.includes("30 days")))throw new Error("Grafana alert state history panel missing");
-console.log("Grafana dashboard passed: request rate, errors, availability, latency, and active alert state.");
+if(!dashboard.panels.some(panel=>panel.type==="state-timeline"))throw new Error("Grafana alert state history panel missing");
+console.log("Grafana dashboard passed: request rate, errors, availability, latency, active alerts, and alert history.");
 NODE
 
-if docker compose version >/dev/null 2>&1; then
-  GF_SECURITY_ADMIN_PASSWORD=ci-only-observability-test docker compose -f docker-compose.observability.yml config --quiet
-  echo "Docker Compose observability stack configuration passed."
-else
-  echo "Docker Compose plugin unavailable; YAML and dashboard structure checks completed."
+if ! docker compose version >/dev/null 2>&1; then
+  echo "Docker Compose plugin unavailable; static configuration checks completed."
+  exit 0
 fi
+
+export GF_SECURITY_ADMIN_PASSWORD="ci-only-observability-test"
+compose=(docker compose -p er-observability-ci -f docker-compose.observability.yml)
+cleanup(){ "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+"${compose[@]}" config --quiet
+"${compose[@]}" up -d
+
+wait_url(){
+  local url="$1" label="$2"
+  for _ in $(seq 1 60); do
+    if curl --silent --fail "$url" >/dev/null; then echo "$label ready"; return 0; fi
+    sleep 2
+  done
+  "${compose[@]}" logs >&2
+  echo "$label did not become ready" >&2
+  return 1
+}
+wait_url "http://127.0.0.1:9090/-/ready" "Prometheus"
+wait_url "http://127.0.0.1:9093/-/ready" "Alertmanager"
+wait_url "http://127.0.0.1:3000/api/health" "Grafana"
+
+curl --silent --fail --user "admin:$GF_SECURITY_ADMIN_PASSWORD" "http://127.0.0.1:3000/api/dashboards/uid/eleanor-ridge-observability" >/tmp/er-grafana-dashboard.json
+node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-dashboard.json","utf8"));if(d.dashboard?.uid!=="eleanor-ridge-observability")process.exit(1);'
+
+node --input-type=module > /tmp/er-otlp-fixture.json <<'NODE'
+const now=(BigInt(Date.now())*1000000n).toString();
+const start=(BigInt(Date.now()-1000)*1000000n).toString();
+const attributes=[{key:"http.request.method",value:{stringValue:"GET"}},{key:"http.route",value:{stringValue:"/ci/telemetry"}}];
+const point={attributes,startTimeUnixNano:start,timeUnixNano:now,asInt:"7"};
+process.stdout.write(JSON.stringify({resourceMetrics:[{resource:{attributes:[{key:"service.name",value:{stringValue:"eleanor-ridge-super-intelligence"}},{key:"service.instance.id",value:{stringValue:"ci-telemetry"}},{key:"deployment.environment.name",value:{stringValue:"ci"}}]},scopeMetrics:[{scope:{name:"ci"},metrics:[{name:"eleanor_http_requests",description:"CI telemetry pipeline verification",unit:"{request}",sum:{dataPoints:[point],aggregationTemporality:2,isMonotonic:true}}]}]}]}));
+NODE
+curl --silent --show-error --fail -H "content-type: application/json" --data-binary @/tmp/er-otlp-fixture.json http://127.0.0.1:4318/v1/metrics >/dev/null
+
+query_metric(){
+  curl --silent --fail --get --data-urlencode 'query=eleanor_http_requests_total{service_instance_id="ci-telemetry"}' http://127.0.0.1:9090/api/v1/query
+}
+ready=0
+for _ in $(seq 1 30); do
+  if query_metric >/tmp/er-prometheus-query.json 2>/dev/null && node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync("/tmp/er-prometheus-query.json","utf8"));process.exit(r.data?.result?.some(x=>x.value?.[1]==="7")?0:1)' 2>/dev/null; then ready=1; break; fi
+  sleep 2
+done
+if [[ "$ready" != 1 ]]; then "${compose[@]}" logs >&2; echo "OTLP metrics did not arrive in Prometheus." >&2; exit 1; fi
+echo "OTLP-to-Prometheus integration passed: per-instance resource attributes and counter values exported."
+
+"${compose[@]}" restart prometheus >/dev/null
+wait_url "http://127.0.0.1:9090/-/ready" "Prometheus after restart"
+ready=0
+for _ in $(seq 1 20); do
+  if query_metric >/tmp/er-prometheus-query.json 2>/dev/null && node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync("/tmp/er-prometheus-query.json","utf8"));process.exit(r.data?.result?.some(x=>x.value?.[1]==="7")?0:1)' 2>/dev/null; then ready=1; break; fi
+  sleep 2
+done
+if [[ "$ready" != 1 ]]; then echo "Prometheus metric did not survive a service restart." >&2; exit 1; fi
+echo "Prometheus persistence integration passed: metrics survive a Prometheus container restart."
