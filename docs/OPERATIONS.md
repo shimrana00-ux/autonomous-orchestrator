@@ -256,3 +256,5 @@ docker compose -f docker-compose.observability.yml up -d
 ```
 
 The observability integration test starts Tempo, posts a synthetic OTLP trace through the Collector, queries the trace from Tempo, and verifies the trace and parent-span identifiers. This validates the local pipeline, not a live production deployment or a production trace retention/backup policy. Back up the `tempo-data` volume according to the deployment's recovery objectives.
+
+Autoscaling safety note: each control-loop decision changes at most one worker slot. Queue pressure must be observed twice before scale-up; idle capacity must be observed repeatedly before scale-down. Worker leases remain the authority for task ownership during all scaling transitions.
