@@ -16,6 +16,7 @@ test("trace context accepts W3C traceparent and rejects malformed context",()=>{
 test("route normalization removes high-cardinality identifiers",()=>{
  assert.equal(normalizeRoute("/v1/tasks/12345/renew"),"/v1/tasks/:id/renew");
  assert.equal(normalizeRoute("/v1/ops/dead-letters/123/replay"),"/v1/ops/dead-letters/:id/replay");
+ assert.equal(normalizeRoute("/v1/queue/customer-task-identifier/renew"),"/v1/queue/:id/renew");
 });
 
 test("observability calculates rolling availability, latency percentiles and error budget",()=>{
