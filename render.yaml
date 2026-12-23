@@ -30,6 +30,8 @@ services:
         sync: false
       - key: OTEL_METRIC_EXPORT_INTERVAL_MS
         value: "15000"
+      - key: OTEL_LOG_EXPORT_INTERVAL_MS
+        value: "5000"
 
   - type: worker
     name: eleanor-ridge-super-intelligence-worker
