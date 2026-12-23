@@ -165,6 +165,16 @@ export class OtlpMetricsExporter {
     metrics.push(gauge("eleanor_slo_availability_target","Configured rolling availability SLO target.",slo.availabilityTarget));
     metrics.push(gauge("eleanor_slo_latency_p95_ms","Rolling p95 HTTP request latency in milliseconds.",slo.p95Ms,"ms"));
     metrics.push(gauge("eleanor_slo_latency_target_ms","Configured rolling p95 latency target in milliseconds.",slo.latencyTargetMs,"ms"));
+    if(typeof observability.snapshot==="function"&&typeof observability.prometheus==="function"&&typeof observability.recordRequest!=="function"){
+      const fleet=observability.snapshot(),fleetCounter=(name,description,points)=>({name,description,unit:"{task}",sum:{dataPoints:points,aggregationTemporality:2,isMonotonic:true}});
+      const point=(value,attributes=[])=>({attributes:[{key:"scope",value:{stringValue:"all"}},...attributes],startTimeUnixNano:start,timeUnixNano:now,asInt:String(value)});
+      metrics.push(fleetCounter("eleanor_worker_tasks","Worker task lifecycle totals.",["claimed","completed","failed","deferred","leaseLost","unsupported"].map(outcome=>point(fleet.totals[outcome],[{key:"outcome",value:{stringValue:outcome}}]))));
+      metrics.push(gauge("eleanor_worker_in_flight_tasks","Tasks currently in flight.",fleet.inFlight,"{task}"));
+      metrics.push(fleetCounter("eleanor_worker_heartbeats","Worker heartbeat outcomes.",["heartbeatSuccess","heartbeatFailure"].map(result=>point(fleet.totals[result],[{key:"result",value:{stringValue:result}}]))));
+      metrics.push(fleetCounter("eleanor_worker_lease_renewal_failures","Failed worker lease renewals.",[point(fleet.totals.leaseRenewalFailures)]));
+      metrics.push(fleetCounter("eleanor_worker_circuit_denials","Tasks denied by provider circuit breakers.",[point(fleet.totals.circuitDenied)]));
+      for(const [name,h] of [["queue_wait",fleet.queueWait],["execution",fleet.execution]]){let prior=0;const bucketCounts=WORKER_BUCKETS.map(bound=>{const count=Math.max(0,h.buckets[bound]-prior);prior=h.buckets[bound];return String(count)});bucketCounts.push(String(Math.max(0,h.count-prior)));metrics.push({name:"eleanor_worker_"+name+"_duration_ms",description:"Worker "+name.replace("_"," ")+" duration distribution in milliseconds.",unit:"ms",histogram:{aggregationTemporality:2,dataPoints:[{attributes:[{key:"scope",value:{stringValue:"all"}}],startTimeUnixNano:start,timeUnixNano:now,count:String(h.count),sum:h.sumMs,explicitBounds:WORKER_BUCKETS,bucketCounts}]}});}
+    }
     return {resourceMetrics:[{resource,scopeMetrics:[{scope:{name:"eleanor-ridge.observability",version:"1.0.0"},metrics}]}]};
   }
   async flush(observability){
@@ -191,4 +201,24 @@ export class OtlpMetricsExporter {
     void this.flush(observability);return this;
   }
   async shutdown(observability){if(this.timer)clearInterval(this.timer);this.timer=null;return this.flush(observability);}
+}
+
+
+const WORKER_BUCKETS=[50,100,250,500,1000,2500,5000,10000];
+export class WorkerFleetObservability {
+  constructor({now=()=>Date.now(),maxSkills=100}={}) {
+    this.now=now;this.maxSkills=maxSkills;this.startedAt=now();
+    this.totals={claimed:0,completed:0,failed:0,deferred:0,leaseLost:0,unsupported:0,heartbeatSuccess:0,heartbeatFailure:0,leaseRenewalFailures:0,circuitDenied:0};
+    this.inFlight=0;this.skills=new Map();this.queueWait={count:0,sum:0,buckets:Object.fromEntries(WORKER_BUCKETS.map(x=>[x,0]))};
+    this.execution={count:0,sum:0,buckets:Object.fromEntries(WORKER_BUCKETS.map(x=>[x,0]))};
+  }
+  #skill(name){const safe=typeof name==="string"&&/^[a-zA-Z0-9._-]{1,80}$/.test(name)?name:"other";if(!this.skills.has(safe)&&this.skills.size<this.maxSkills)this.skills.set(safe,{claimed:0,completed:0,failed:0,deferred:0});return this.skills.get(safe)||null;}
+  #observe(histogram,value){const ms=Math.max(0,Number.isFinite(value)?value:0);histogram.count++;histogram.sum+=ms;for(const bound of WORKER_BUCKETS)if(ms<=bound)histogram.buckets[bound]++;}
+  recordClaim(skill,queueWaitMs=0){this.totals.claimed++;this.inFlight++;const s=this.#skill(skill);if(s)s.claimed++;if(Number.isFinite(queueWaitMs)&&queueWaitMs>=0)this.#observe(this.queueWait,queueWaitMs);}
+  recordTask(outcome,skill,durationMs=0){this.inFlight=Math.max(0,this.inFlight-1);const normalized=["completed","failed","deferred","leaseLost","unsupported"].includes(outcome)?outcome:"failed";this.totals[normalized]++;const s=this.#skill(skill);if(s&&["completed","failed","deferred"].includes(normalized))s[normalized]++;if(normalized==="completed"||normalized==="failed")this.#observe(this.execution,durationMs);}
+  recordHeartbeat(success){this.totals[success?"heartbeatSuccess":"heartbeatFailure"]++;}
+  recordLeaseRenewalFailure(){this.totals.leaseRenewalFailures++;}
+  recordCircuitDenied(){this.totals.circuitDenied++;}
+  snapshot(){return {uptimeSeconds:Math.max(0,Math.floor((this.now()-this.startedAt)/1000)),inFlight:this.inFlight,totals:{...this.totals},skills:[...this.skills.entries()].map(([skill,stats])=>({skill,...stats})),queueWait:{count:this.queueWait.count,sumMs:Number(this.queueWait.sum.toFixed(2)),buckets:{...this.queueWait.buckets}},execution:{count:this.execution.count,sumMs:Number(this.execution.sum.toFixed(2)),buckets:{...this.execution.buckets}}};}
+  prometheus(){const s=this.snapshot(),lines=["# HELP eleanor_worker_tasks_total Worker task outcomes.","# TYPE eleanor_worker_tasks_total counter"];for(const key of ["claimed","completed","failed","deferred","leaseLost","unsupported"])lines.push(`eleanor_worker_tasks_total{outcome="${key}"} ${s.totals[key]}`);lines.push("# HELP eleanor_worker_in_flight_tasks Current tasks executing or being settled.","# TYPE eleanor_worker_in_flight_tasks gauge",`eleanor_worker_in_flight_tasks ${s.inFlight}`,"# HELP eleanor_worker_heartbeat_total Worker heartbeat outcomes.","# TYPE eleanor_worker_heartbeat_total counter",`eleanor_worker_heartbeat_total{result="success"} ${s.totals.heartbeatSuccess}`,`eleanor_worker_heartbeat_total{result="failure"} ${s.totals.heartbeatFailure}`,"# HELP eleanor_worker_lease_renewal_failures_total Failed lease renewals.","# TYPE eleanor_worker_lease_renewal_failures_total counter",`eleanor_worker_lease_renewal_failures_total ${s.totals.leaseRenewalFailures}`,"# HELP eleanor_worker_circuit_denials_total Tasks deferred by provider circuit breakers.","# TYPE eleanor_worker_circuit_denials_total counter",`eleanor_worker_circuit_denials_total ${s.totals.circuitDenied}`);for(const [name,h] of [["queue_wait",s.queueWait],["execution",s.execution]]){lines.push(`# HELP eleanor_worker_${name}_duration_ms Worker ${name.replace("_"," ")} duration histogram.`,`# TYPE eleanor_worker_${name}_duration_ms histogram`);let prior=0;for(const bound of WORKER_BUCKETS){const count=h.buckets[bound]-prior;prior=h.buckets[bound];lines.push(`eleanor_worker_${name}_duration_ms_bucket{le="${bound}"} ${count}`);}lines.push(`eleanor_worker_${name}_duration_ms_bucket{le="+Inf"} ${h.count-prior}`,`eleanor_worker_${name}_duration_ms_count ${h.count}`,`eleanor_worker_${name}_duration_ms_sum ${h.sum.toFixed(2)}`);}return lines.join("\\n")+"\\n";}
 }
