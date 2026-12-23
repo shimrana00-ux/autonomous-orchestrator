@@ -99,8 +99,8 @@ test("OTLP exporter emits per-instance cumulative counters, histograms, SLO gaug
  const metrics=resource.scopeMetrics[0].metrics;
  const requests=metrics.find(m=>m.name==="eleanor_http_requests");
  assert.equal(requests.sum.aggregationTemporality,2);
- assert.equal(requests.sum.dataPoints[0].asInt,"2");
- const histogram=metrics.find(m=>m.name==="eleanor_http_request_duration_ms").histogram.dataPoints[0];
+ assert.equal(requests.sum.dataPoints.find(point=>point.attributes.some(a=>a.key==="scope"&&a.value.stringValue==="all")).asInt,"2");
+ const histogram=metrics.find(m=>m.name==="eleanor_http_request_duration_ms").histogram.dataPoints.find(point=>point.attributes.some(a=>a.key==="scope"&&a.value.stringValue==="all"));
  assert.equal(histogram.count,"2");
  assert.deepEqual(histogram.bucketCounts,["1","1","0","0","0","0","0","0","0"]);
  assert.equal(metrics.find(m=>m.name==="eleanor_slo_sampled_requests").gauge.dataPoints[0].asDouble,2);
@@ -116,4 +116,18 @@ test("OTLP exporter is disabled by default and records collector failures withou
  assert.deepEqual(await failed.flush(new Observability()),{sent:false,reason:"export-failed"});
  assert.equal(failed.status.exportFailures,1);
  assert.match(failed.status.lastError,/503/);
+});
+
+
+test("OTLP aggregate counters include traffic beyond the bounded per-route label set",async()=>{
+ const telemetry=new Observability();
+ for(let i=0;i<250;i++)telemetry.recordRequest({method:"GET",route:"/tenant/"+i,status:200,durationMs:75});
+ const exporter=new OtlpMetricsExporter({endpoint:"http://collector:4318",instanceId:"bounded-route-test",fetchImpl:async()=>new Response(null,{status:200})});
+ const metrics=exporter.payload(telemetry).resourceMetrics[0].scopeMetrics[0].metrics;
+ const requests=metrics.find(metric=>metric.name==="eleanor_http_requests").sum.dataPoints;
+ assert.equal(requests.length,201);
+ assert.equal(requests.find(point=>point.attributes.some(a=>a.key==="scope"&&a.value.stringValue==="all")).asInt,"250");
+ const histogram=metrics.find(metric=>metric.name==="eleanor_http_request_duration_ms").histogram.dataPoints.find(point=>point.attributes.some(a=>a.key==="scope"&&a.value.stringValue==="all"));
+ assert.equal(histogram.count,"250");
+ assert.equal(histogram.bucketCounts.reduce((sum,count)=>sum+Number(count),0),250);
 });
