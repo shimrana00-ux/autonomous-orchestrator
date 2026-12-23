@@ -54,3 +54,13 @@ test("Supabase migration bundler refuses unexpected SQL files",async()=>{
   assert.throws(()=>execFileSync("bash",["scripts/prepare-supabase-migrations.sh",dir],{stdio:"pipe"}));
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("production smoke rejects missing or stale worker heartbeats",async()=>{
+ const fetchImpl=async url=>{
+  if(String(url).endsWith("/health"))return Response.json({ok:true,storage:"supabase-pgvector",orchestrationStorage:"supabase-normalized-lease-queue"});
+  if(String(url).endsWith("/v1/metrics"))return Response.json({storage:"supabase-pgvector",orchestrationStorage:"supabase-normalized-lease-queue",tasks:{total:0},agents:{total:0}});
+  if(String(url).endsWith("/v1/ops/workers"))return Response.json({summary:{total:1,online:0,busy:0,stale:1},workers:[]});
+  return Response.json({events:[]});
+ };
+ await assert.rejects(()=>verifyProduction({baseUrl:"https://api.example.com",token:"production-smoke-token-at-least-24-chars",fetchImpl}),/healthy registered production worker/);
+});
