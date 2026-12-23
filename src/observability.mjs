@@ -19,8 +19,12 @@ export function childTraceparent(traceId){
 }
 
 export function normalizeRoute(pathname) {
-  return String(pathname||"/").split("?")[0].split("/").map(part=>{
+  const parts=String(pathname||"/").split("?")[0].split("/");
+  const dynamicParents=new Set(["tasks","queue","dead-letters"]);
+  const staticQueueSegments=new Set(["claim","run","renew","complete","fail"]);
+  return parts.map((part,index)=>{
     if(!part)return part;
+    if(index>0&&dynamicParents.has(parts[index-1])&&!(parts[index-1]==="queue"&&staticQueueSegments.has(part))&&!(parts[index-1]==="tasks"&&part==="run"))return ":id";
     if(/^\d+$/.test(part)||/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(part))return ":id";
     if(part.length>64)return ":segment";
     return part;
