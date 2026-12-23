@@ -7,7 +7,8 @@ const port = Number(process.env.PORT || 8787);
 const apiKey = process.env.SUPER_INTELLIGENCE_API_KEY;
 const useSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 const store = useSupabase ? new SupabaseMemoryAdapter() : new InMemoryMemoryStore();
-const orchestrationStore = useSupabase ? new SupabaseOrchestrationAdapter() : null;\nconst queueStore = useSupabase ? new SupabaseQueueAdapter() : null;
+const orchestrationStore = useSupabase ? new SupabaseOrchestrationAdapter() : null;
+const queueStore = useSupabase ? new SupabaseQueueAdapter() : null;
 const embeddings = process.env.OPENAI_API_KEY ? new OpenAICompatibleEmbeddings() : null;
 const chat = process.env.OPENAI_API_KEY ? new OpenAICompatibleChat() : null;
 
