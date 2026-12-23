@@ -136,3 +136,17 @@ grant execute on function public.claim_orchestration_task_for_tenant(text,text,i
 grant execute on function public.complete_orchestration_task_for_tenant(text,text,text,uuid,jsonb) to service_role;
 grant execute on function public.fail_orchestration_task_for_tenant(text,text,text,uuid,text) to service_role;
 grant execute on function public.renew_orchestration_task_lease_for_tenant(text,text,text,uuid,integer) to service_role;
+
+create table if not exists public.security_audit_events (
+ id uuid primary key default gen_random_uuid(),
+ tenant_id text,
+ action text not null,
+ method text not null,
+ path text not null,
+ details jsonb not null default '{}'::jsonb,
+ created_at timestamptz not null default now()
+);
+create index if not exists security_audit_tenant_created_idx on public.security_audit_events(tenant_id,created_at desc);
+alter table public.security_audit_events enable row level security;
+revoke all on public.security_audit_events from public,anon,authenticated;
+grant all on public.security_audit_events to service_role;
