@@ -1,11 +1,12 @@
+import { childTraceparent } from "./observability.mjs";
 export class OpenAICompatibleEmbeddings {
   constructor({ apiKey = process.env.OPENAI_API_KEY, model = process.env.EMBEDDING_MODEL || "text-embedding-3-small", baseUrl = process.env.EMBEDDING_BASE_URL || "https://api.openai.com/v1" } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for semantic embeddings.");
     this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, "");
   }
-  async embed(text) {
+  async embed(text,{traceId=null}={}) {
     const response = await fetch(`${this.baseUrl}/embeddings`, {
-      method: "POST", headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
+      method: "POST", headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(childTraceparent(traceId)?{traceparent:childTraceparent(traceId)}:{}) },
       body: JSON.stringify({ model: this.model, input: text })
     });
     if (!response.ok) throw new Error(`Embedding provider returned ${response.status}: ${(await response.text()).slice(0,300)}`);
@@ -43,10 +44,10 @@ export class OpenAICompatibleChat {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for model reasoning.");
     this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, "");
   }
-  async complete({ system, user, temperature = 0.2, maxTokens = 1200 }) {
+  async complete({ system, user, temperature = 0.2, maxTokens = 1200, traceId = null }) {
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(childTraceparent(traceId)?{traceparent:childTraceparent(traceId)}:{}) },
       body: JSON.stringify({
         model: this.model,
         temperature,
