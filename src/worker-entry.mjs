@@ -70,6 +70,22 @@ registry.register("reasoning.synthesize", {
 const workerTelemetry = new WorkerFleetObservability();
 const telemetryExporter = new OtlpMetricsExporter({serviceName:"eleanor-ridge-worker"});
 telemetryExporter.start(workerTelemetry);
+const refreshQueueHealth = async () => {
+  try {
+    const tasks = await queue.listTasks({limit:1000,tenantId});
+    const queued = tasks.filter(task => task.status === "queued");
+    const oldest = queued.reduce((value,task) => {
+      const created = Date.parse(task.created_at || "");
+      return Number.isFinite(created) ? Math.max(value,Date.now()-created) : value;
+    },0);
+    workerTelemetry.recordQueueSnapshot({queued:queued.length,oldestQueuedAgeSeconds:oldest/1000});
+  } catch (error) {
+    process.stderr.write(JSON.stringify({level:"warn",service:"eleanor-ridge-worker",message:"Queue health snapshot failed",error:String(error?.message||error).slice(0,240)})+"\\n");
+  }
+};
+await refreshQueueHealth();
+const queueHealthTimer = setInterval(() => { void refreshQueueHealth(); },30000);
+queueHealthTimer.unref?.();
 const poolSize = Number(process.env.WORKER_CONCURRENCY || 1);
 const baseWorkerId = `${process.env.WORKER_ID || "worker"}-${randomUUID().slice(0, 8)}`;
 const workers = buildWorkerPool({
@@ -87,10 +103,10 @@ const workers = buildWorkerPool({
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
-    for (const worker of workers) worker.stop();
+    clearInterval(queueHealthTimer);\n    for (const worker of workers) worker.stop();
     process.stdout.write(`Received ${signal}; ${workers.length} worker slots are draining.\\n`);
   });
 }
 process.stdout.write(`Starting ${workers.length} worker slot(s) for tenant ${tenantId}.\\n`);
 try { await Promise.all(workers.map(worker => worker.start())); }
-finally { await telemetryExporter.shutdown(workerTelemetry); }
+finally { clearInterval(queueHealthTimer); await telemetryExporter.shutdown(workerTelemetry); }
