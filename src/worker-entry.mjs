@@ -70,7 +70,9 @@ const workers = buildWorkerPool({
     queue, registry, tenantId, workerId,
     leaseSeconds: Number(process.env.WORKER_LEASE_SECONDS || 60),
     pollIntervalMs: Number(process.env.WORKER_POLL_INTERVAL_MS || 1500),
-    heartbeatIntervalMs: Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS || 15000)
+    heartbeatIntervalMs: Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS || 15000),
+    circuitFailureThreshold: Number(process.env.WORKER_CIRCUIT_FAILURE_THRESHOLD || 5),
+    circuitResetTimeoutMs: Number(process.env.WORKER_CIRCUIT_RESET_MS || 30000)
   })
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
