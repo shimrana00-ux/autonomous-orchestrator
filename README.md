@@ -12,14 +12,16 @@ A modular, testable foundation for persistent multi-agent orchestration and sema
 - Brand-isolated memory search.
 - Supabase PostgreSQL + pgvector semantic-memory persistence.
 - Supabase normalized agent, task, and event tables with transactional worker leases, idempotent enqueue, and stale-lease recovery.
-- Lease-aware autonomous worker runtime with polling, periodic lease renewal, durable liveness heartbeats, per-skill circuit breakers, task-outcome telemetry, capability registration, graceful shutdown, and failure settlement.
-- Tenant-scoped worker operations endpoints with online/busy/draining/stale classification, heartbeat age, queue throughput, stalled-task detection, and lease-recovery signals.\n- Authenticated dead-letter inspection, failure filtering, pagination, and audited controlled replay into fresh queued tasks.
+- Lease-aware autonomous worker runtime with polling, periodic lease renewal, durable liveness heartbeats, tenant-scoped distributed provider circuit breakers, correlated worker traces, structured task telemetry, capability registration, graceful shutdown, and failure settlement.
+- Tenant-scoped worker operations endpoints with online/busy/draining/stale classification, heartbeat age, queue throughput, stalled-task detection, and lease-recovery signals.
+- Authenticated dead-letter inspection, failure filtering, pagination, and audited controlled replay into fresh queued tasks.
 - Same-origin operations dashboard at `/ops`; tenant tokens remain in browser-tab memory and are never stored in local storage.
-- Queue observability including oldest queued task timestamp and queue age in authenticated metrics.
+- Queue observability including oldest queued task timestamp and age, rolling SLOs, request latency histograms, and Prometheus export.
 - OpenAI-compatible embedding and reasoning adapters.
 - Authenticated HTTP API for health checks, memory writes/search, agent registration, task scheduling/execution, skill discovery, and event inspection.
 - Request-body limits, secure response headers, scoped tenant API credentials, per-tenant rate limits, and tenant-filtered audit history.
-- Automated Node.js unit tests plus PostgreSQL/pgvector migration, RPC, lease, recovery, and concurrent-claim integration tests in GitHub Actions.
+- Automated Node.js unit tests plus PostgreSQL/pgvector migration, RPC, lease, recovery, distributed-breaker, trace-propagation, and concurrent-claim integration tests in GitHub Actions.
+- W3C distributed request tracing, newline-delimited structured JSON logs, bounded rolling SLO measurements, endpoint performance summaries, Prometheus exposition, and optional rate-limited HTTPS alert webhooks.
 
 ## Quick start
 
@@ -60,9 +62,14 @@ Configure the service before production use:
 - `WORKER_LEASE_SECONDS`: worker lease duration (15–900 seconds; default 60).
 - `WORKER_POLL_INTERVAL_MS`: idle queue polling interval (default 1500).
 - `WORKER_HEARTBEAT_INTERVAL_MS`: durable worker liveness heartbeat interval (default 15000).
-- `WORKER_STALE_SECONDS`: API threshold for classifying a worker heartbeat as stale (default 60).\n- `WORKER_CIRCUIT_FAILURE_THRESHOLD`: consecutive skill failures before opening its worker-local circuit (default 5).\n- `WORKER_CIRCUIT_RESET_MS`: cooldown before one half-open probe is allowed (default 30000).
+- `WORKER_STALE_SECONDS`: API threshold for classifying a worker heartbeat as stale (default 60).
+- `WORKER_CIRCUIT_FAILURE_THRESHOLD`: consecutive provider failures before opening the shared tenant/provider circuit (default 5).
+- `WORKER_CIRCUIT_RESET_MS`: cooldown before one fleet-wide half-open probe is allowed (default 30000).
+- `SLO_AVAILABILITY_TARGET`: rolling 15-minute HTTP availability target (default 0.999).
+- `SLO_LATENCY_TARGET_MS`: rolling p95 latency target in milliseconds (default 1000).
+- `ALERT_WEBHOOK_URL` and optional `ALERT_WEBHOOK_TOKEN`: HTTPS endpoint and bearer token for rate-limited aggregate SLO alerts.
 
-Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `migrations/003_normalized_queue.sql`, `migrations/004_tenant_security.sql`, and `migrations/005_worker_observability.sql`, then `migrations/006_self_healing_queue.sql`, to a Supabase project before enabling persistent memory and durable workers. The vector migration uses 1,536-dimensional embeddings; use a matching embedding model/output dimension. Migration 004 adds tenant-scoped composite keys and tenant-aware queue/memory RPCs. With Supabase configured, agent registrations, tasks, and events use normalized tables. Workers claim tasks through transactional RPCs with leases; idempotency keys prevent duplicate enqueue, and expired leases are rescheduled with backoff or dead-lettered at the attempt limit. Run a durable worker as a separate long-lived process with `npm run startWorker`. It registers its built-in capabilities, claims matching tasks, renews leases while handlers execute, and only settles tasks with its current lease token. Run multiple worker processes or hosting instances against the same Supabase queue. Each process generates a unique identity suffix, and each slot has its own identity. `WORKER_CONCURRENCY` bounds slots per process from 1 to 32; start conservatively and increase only after observing queue lag, task duration, provider rate limits, and memory/CPU. The database lease claim remains the coordination point, so instances do not need a shared in-memory coordinator. Without Supabase, the local development scheduler remains process-local.
+Apply `migrations/001_pgvector.sql` through `migrations/009_distributed_trace_context.sql` in order to a Supabase project before enabling persistent memory and durable workers. Migration 008 coordinates provider circuit breakers across worker replicas; migration 009 persists trace IDs across the durable task lifecycle. The vector migration uses 1,536-dimensional embeddings; use a matching embedding model/output dimension. Migration 004 adds tenant-scoped composite keys and tenant-aware queue/memory RPCs. With Supabase configured, agent registrations, tasks, and events use normalized tables. Workers claim tasks through transactional RPCs with leases; idempotency keys prevent duplicate enqueue, and expired leases are rescheduled with backoff or dead-lettered at the attempt limit. Run a durable worker as a separate long-lived process with `npm run startWorker`. It registers its built-in capabilities, claims matching tasks, renews leases while handlers execute, and only settles tasks with its current lease token. Run multiple worker processes or hosting instances against the same Supabase queue. Each process generates a unique identity suffix, and each slot has its own identity. `WORKER_CONCURRENCY` bounds slots per process from 1 to 32; start conservatively and increase only after observing queue lag, task duration, provider rate limits, and memory/CPU. The database lease claim remains the coordination point, so instances do not need a shared in-memory coordinator. Without Supabase, the local development scheduler remains process-local.
 
 ## API
 
@@ -76,7 +83,8 @@ Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `
 - `POST /v1/queue/:taskId/complete` and `/fail` — settle a task only when the worker owns its unexpired lease.
 - `POST /v1/tasks/run` — local development scheduler only; disabled in durable Supabase mode.
 - `GET /v1/events` — inspect the execution event log.
-- `GET /v1/metrics` — inspect tenant-scoped task-state counts, agent activity, registered skills, storage mode, and oldest queued task age.
+- `GET /v1/metrics` — inspect tenant-scoped task/agent counts, HTTP request performance, rolling SLOs, storage modes, and queue age; requires `metrics:read`.
+- `GET /v1/metrics/prometheus` — scrape Prometheus counters, request-latency histograms, and SLO gauges; requires `metrics:read`.
 - `GET /v1/ops/workers` — inspect durable worker heartbeats, online/busy/draining/stale counts, heartbeat age, current task, and last task outcome; requires `workers:read`.
 - `GET /v1/ops/queue` — inspect queue lag, completed/failed throughput, stalled tasks, and expired-lease recovery signals; requires `metrics:read`.
 - `GET /ops` — browser-based operational dashboard; authenticate within the page using a tenant token with `metrics:read` and `workers:read`.
@@ -86,11 +94,11 @@ Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `
 
 Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, plus `OPENAI_API_KEY` when using embedding or reasoning skills, then run `npm run startWorker`. The worker only executes skills registered in its local `SkillRegistry`; task payloads cannot provide executable code. It uses lease tokens for completion/failure and stops polling on SIGTERM/SIGINT after the active handler returns. A lost lease prevents the worker from settling the task. The handler itself is not forcibly cancelled, so skill handlers should use bounded network timeouts and be safe to retry.
 
-Protected endpoints require `Authorization: Bearer <token>`. Tenant credentials are explicitly scoped and data queries/RPCs carry the authenticated tenant ID. Multiple tenants require Supabase; ephemeral mode is single-tenant only. Security audit events persist in Supabase when configured (otherwise a bounded in-process ring buffer). The API rate limiter is per process and must be backed by a shared gateway/distributed limiter for horizontally scaled API deployments. Without Supabase, memory and orchestration state are ephemeral. The authenticated metrics endpoint reports the active storage modes and live task/agent counts; it is operational telemetry, not durable monitoring. Production should use Supabase and keep the service-role key server-side only.
+Protected endpoints require `Authorization: Bearer <token>`. Tenant credentials are explicitly scoped and data queries/RPCs carry the authenticated tenant ID. Multiple tenants require Supabase; ephemeral mode is single-tenant only. Security audit events persist in Supabase when configured (otherwise a bounded in-process ring buffer). The API rate limiter is per process and must be backed by a shared gateway/distributed limiter for horizontally scaled API deployments. Without Supabase, memory and orchestration state are ephemeral. The authenticated metrics endpoint reports active storage modes, live task/agent counts, rolling 15-minute SLOs, and process-local HTTP performance; Prometheus export is available for external aggregation and durable retention. See the telemetry section in `docs/OPERATIONS.md`. Production should use Supabase and keep the service-role key server-side only.
 
 ## Operations
 
-GitHub Actions provisions a disposable PostgreSQL 16 + pgvector service, applies all six release migrations, and verifies concurrent `SKIP LOCKED` claims, enqueue events, idempotency constraints, lease renewal, fencing, and expired-lease recovery. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment prerequisites, storage-mode limits, monitoring guidance, and the release checklist.
+GitHub Actions provisions a disposable PostgreSQL 16 + pgvector service, applies all nine release migrations, and verifies concurrent `SKIP LOCKED` claims, enqueue events, idempotency constraints, lease renewal, fencing, and expired-lease recovery. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment prerequisites, storage-mode limits, monitoring guidance, and the release checklist.
 
 The repository also includes a Render Blueprint (`render.yaml`) defining the API and durable worker as separate Ohio-region services. Render auto-deploy is disabled so the GitHub production release can apply database migrations before triggering both services for the exact approved commit. One-time Blueprint provisioning and deploy-hook secrets are documented in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
