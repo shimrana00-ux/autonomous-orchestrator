@@ -45,3 +45,29 @@ test("HTTP API authenticates agents and executes a registered memory skill", asy
   const oversized = await fetch(base + "/v1/tasks", { method:"POST", headers, body:JSON.stringify({ skill:"memory.write", input:{ payload:"x".repeat(270000) } }) });
   assert.equal(oversized.status, 413);
 });
+
+test("tenant API credentials enforce route scopes and expose tenant-only audit events", async t => {
+  const port=18788;
+  const token="tenant-read-token-which-is-at-least-24-chars";
+  const child=spawn(process.execPath,["src/server.mjs"],{
+    env:{...process.env,PORT:String(port),NODE_ENV:"production",SUPER_INTELLIGENCE_API_KEY:"",TENANT_API_KEYS:JSON.stringify([{token,tenantId:"tenant-alpha",scopes:["tasks:read","audit:read"]}]),SUPABASE_URL:"",SUPABASE_SERVICE_ROLE_KEY:"",OPENAI_API_KEY:""},
+    stdio:"ignore"
+  });
+  t.after(()=>child.kill("SIGTERM"));
+  const base=`http://127.0.0.1:${port}`;
+  let ready=false;
+  for(let i=0;i<50;i++){try{if((await fetch(base+"/health")).ok){ready=true;break;}}catch{} await new Promise(resolve=>setTimeout(resolve,100));}
+  assert.equal(ready,true);
+  const headers={Authorization:`Bearer ${token}`,"Content-Type":"application/json"};
+  const read=await fetch(base+"/v1/tasks",{headers});
+  assert.equal(read.status,200);
+  assert.equal(read.headers.get("x-content-type-options"),"nosniff");
+  assert.ok(read.headers.get("x-ratelimit-limit"));
+  const write=await fetch(base+"/v1/tasks",{method:"POST",headers,body:JSON.stringify({skill:"memory.write"})});
+  assert.equal(write.status,403);
+  const audit=await fetch(base+"/v1/security/audit",{headers});
+  assert.equal(audit.status,200);
+  const events=await audit.json();
+  assert.ok(events.events.some(event=>event.action==="scope.denied"));
+  assert.ok(events.events.every(event=>event.tenantId==="tenant-alpha"));
+});
