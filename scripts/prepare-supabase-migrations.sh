@@ -12,4 +12,4 @@ for index in "${!sources[@]}"; do
   cp "$source" "$target"
   cmp -s "$source" "$target"
 done
-printf 'Prepared %s ordered Supabase migrations.\\n' "${#sources[@]}"
+printf 'Prepared %s ordered Supabase migrations.\n' "${#sources[@]}"
