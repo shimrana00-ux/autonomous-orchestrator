@@ -4,6 +4,29 @@ alter table public.orchestration_agents add column if not exists tenant_id text 
 alter table public.orchestration_tasks add column if not exists tenant_id text not null default 'eleanor-ridge';
 alter table public.orchestration_events add column if not exists tenant_id text not null default 'eleanor-ridge';
 
+alter table public.orchestration_agents drop constraint if exists orchestration_agents_pkey;
+alter table public.orchestration_agents add constraint orchestration_agents_pkey primary key(tenant_id,id);
+alter table public.orchestration_tasks drop constraint if exists orchestration_tasks_pkey;
+alter table public.orchestration_tasks add constraint orchestration_tasks_pkey primary key(tenant_id,id);
+alter table public.orchestration_events drop constraint if exists orchestration_events_task_id_fkey;
+alter table public.orchestration_events add constraint orchestration_events_tenant_task_fkey
+ foreign key(tenant_id,task_id) references public.orchestration_tasks(tenant_id,id) on delete set null;
+alter table public.orchestration_tasks drop constraint if exists orchestration_tasks_idempotency_key_key;
+drop index if exists public.orchestration_tasks_tenant_idempotency_idx;
+alter table public.orchestration_tasks add constraint orchestration_tasks_tenant_idempotency_key unique(tenant_id,idempotency_key);
+
+create or replace function public.log_orchestration_task_enqueue()
+returns trigger language plpgsql security definer set search_path=public as $
+begin
+ insert into public.orchestration_events(task_id,tenant_id,event_type,payload)
+ values(new.id,new.tenant_id,'task.queued',jsonb_build_object('skill',new.skill,'depends_on',new.depends_on,'priority',new.priority));
+ return new;
+end; $;
+drop trigger if exists orchestration_task_enqueue_event on public.orchestration_tasks;
+create trigger orchestration_task_enqueue_event after insert on public.orchestration_tasks
+ for each row execute function public.log_orchestration_task_enqueue();
+revoke all on function public.log_orchestration_task_enqueue() from public,anon,authenticated;
+
 create index if not exists content_memory_tenant_brand_idx on public.content_memory(tenant_id,brand,published_at desc);
 create index if not exists orchestration_agents_tenant_idx on public.orchestration_agents(tenant_id,created_at);
 create index if not exists orchestration_tasks_tenant_claim_idx on public.orchestration_tasks(tenant_id,priority desc,created_at) where status='queued';
