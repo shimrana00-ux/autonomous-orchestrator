@@ -66,7 +66,12 @@ wait_url "http://127.0.0.1:9090/-/ready" "Prometheus"
 wait_url "http://127.0.0.1:9093/-/ready" "Alertmanager"
 wait_url "http://127.0.0.1:3000/api/health" "Grafana"
 
-curl --silent --fail --user "admin:$GF_SECURITY_ADMIN_PASSWORD" "http://127.0.0.1:3000/api/dashboards/uid/eleanor-ridge-observability" >/tmp/er-grafana-dashboard.json
+dashboard_ready=0
+for _ in $(seq 1 30); do
+  if curl --silent --fail --user "admin:$GF_SECURITY_ADMIN_PASSWORD" "http://127.0.0.1:3000/api/dashboards/uid/eleanor-ridge-observability" >/tmp/er-grafana-dashboard.json; then dashboard_ready=1; break; fi
+  sleep 2
+done
+if [[ "$dashboard_ready" != 1 ]]; then echo "Grafana dashboard was not provisioned." >&2; exit 1; fi
 node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.readFileSync("/tmp/er-grafana-dashboard.json","utf8"));if(d.dashboard?.uid!=="eleanor-ridge-observability")process.exit(1);'
 
 node --input-type=module > /tmp/er-otlp-fixture.json <<'NODE'
