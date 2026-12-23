@@ -159,6 +159,7 @@ const server = createServer(async (req, res) => {
       if (skills.length > 50 || skills.some(name => typeof name !== "string" || !name.trim())) return send(res, 400, { error: "skills must contain at most 50 non-empty names." });
       const unknown = skills.filter(name => !registry.get(name));
       if (unknown.length) return send(res, 400, { error: "Unknown skills.", unknown });
+      if (queueStore) return send(res, 201, { agent: await queueStore.registerAgent({ id, role, skills }) });
       orchestrator.registerAgent({ id, role, skills });
       await persistOrchestration();
       return send(res, 201, { agents: orchestrator.agents() });
@@ -167,12 +168,49 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/v1/tasks") {
       const input = await body(req);
       validateTaskInput(input);
+      if (queueStore) {
+        const id = input.id || randomUUID();
+        const idempotencyKey = input.idempotencyKey === undefined ? null : requiredText(input.idempotencyKey, "idempotencyKey", 200);
+        const task = await queueStore.enqueueTask({ ...input, id, idempotencyKey, maxAttempts:2 });
+        return send(res, 202, { task });
+      }
       const task = orchestrator.enqueue(input);
       await persistOrchestration();
       return send(res, 202, { task });
     }
     if (req.method === "GET" && url.pathname === "/v1/tasks") return send(res, 200, { tasks: queueStore ? await queueStore.listTasks() : orchestrator.tasks() });
-    if (req.method === "POST" && url.pathname === "/v1/queue/claim") {\n      if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });\n      const input = await body(req);\n      const workerId = requiredText(input.workerId, "workerId", 120);\n      const leaseSeconds = Number.isInteger(input.leaseSeconds) ? Math.max(15,Math.min(900,input.leaseSeconds)) : 60;\n      return send(res, 200, { task:await queueStore.claimTask({ workerId, leaseSeconds }) });\n    }\n    const taskAction = url.pathname.match(/^\\/v1\\/queue\\/([^/]+)\\/(complete|fail)$/);\n    if (req.method === "POST" && taskAction) {\n      if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });\n      const input = await body(req);\n      const workerId = requiredText(input.workerId, "workerId", 120);\n      const taskId = decodeURIComponent(taskAction[1]);\n      const task = taskAction[2] === "complete"\n        ? await queueStore.completeTask({ taskId, workerId, result:input.result })\n        : await queueStore.failTask({ taskId, workerId, error:requiredText(input.error, "error", 2000) });\n      if (!task) return send(res, 409, { error:"Task lease is missing, expired, or owned by another worker." });\n      return send(res, 200, { task });\n    }\n    if (req.method === "POST" && url.pathname === "/v1/tasks/run") {\n      if (queueStore) return send(res, 409, { error:"Durable mode uses worker lease claims; use POST /v1/queue/claim." });
+    if (req.method === "POST" && url.pathname === "/v1/queue/claim") {
+      if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });
+      const input = await body(req);
+      const workerId = requiredText(input.workerId, "workerId", 120);
+      const leaseSeconds = Number.isInteger(input.leaseSeconds) ? Math.max(15,Math.min(900,input.leaseSeconds)) : 60;
+      return send(res, 200, { task:await queueStore.claimTask({ workerId, leaseSeconds }) });
+    }
+    const renewAction = url.pathname.match(/^\\/v1\\/queue\\/([^/]+)\\/renew$/);
+    if (req.method === "POST" && renewAction) {
+      if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });
+      const input = await body(req);
+      const workerId = requiredText(input.workerId, "workerId", 120);
+      const leaseToken = requiredText(input.leaseToken, "leaseToken", 80);
+      const leaseSeconds = Number.isInteger(input.leaseSeconds) ? Math.max(15,Math.min(900,input.leaseSeconds)) : 60;
+      const task = await queueStore.renewTask({ taskId:decodeURIComponent(renewAction[1]), workerId, leaseToken, leaseSeconds });
+      if (!task) return send(res, 409, { error:"Task lease is missing, expired, or owned by another worker." });
+      return send(res, 200, { task });
+    }
+    const taskAction = url.pathname.match(/^\\/v1\\/queue\\/([^/]+)\\/(complete|fail)$/);
+    if (req.method === "POST" && taskAction) {
+      if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });
+      const input = await body(req);
+      const workerId = requiredText(input.workerId, "workerId", 120);
+      const leaseToken = requiredText(input.leaseToken, "leaseToken", 80);
+      const taskId = decodeURIComponent(taskAction[1]);
+      const task = taskAction[2] === "complete"
+        ? await queueStore.completeTask({ taskId, workerId, leaseToken, result:input.result })
+        : await queueStore.failTask({ taskId, workerId, leaseToken, error:requiredText(input.error, "error", 2000) });
+      if (!task) return send(res, 409, { error:"Task lease is missing, expired, or owned by another worker." });
+      return send(res, 200, { task });
+    }
+    if (req.method === "POST" && url.pathname === "/v1/tasks/run") {\n      if (queueStore) return send(res, 409, { error:"Durable mode uses worker lease claims; use POST /v1/queue/claim." });
       if (activeRun) return send(res, 409, { error: "A task batch is already running." });
       activeRun = orchestrator.run();
       try { const result = await activeRun; await persistOrchestration(); return send(res, 200, result); }
@@ -187,7 +225,7 @@ const server = createServer(async (req, res) => {
         service: "Eleanor Ridge Super Intelligence",
         generatedAt: new Date().toISOString(),
         storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
-        orchestrationStorage: orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory",
+        orchestrationStorage: queueStore ? "supabase-normalized-lease-queue" : (orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory"),
         activeRun: Boolean(activeRun),
         agents: { total: agents.length, active: agents.filter(agent => agent.active).length },
         tasks: { total: tasks.length, byStatus: taskCounts },
