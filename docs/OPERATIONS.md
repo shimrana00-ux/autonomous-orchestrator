@@ -75,6 +75,15 @@ The published container is an immutable deployable artifact, not a hosting servi
 The release workflow migrates Supabase, publishes the GHCR artifact, triggers the Render API and worker deploy hooks for the exact approved Git commit, waits for persistent API health, and runs authenticated smoke checks. Render builds from the linked Git commit using the repository Dockerfile; the GHCR image is retained as an immutable release artifact and is not the image source for the Blueprint services. A successful deploy-hook request means Render accepted the request, not that the worker is healthy; inspect the worker's deploy status and registration logs before sending production tasks.
 
 
+
+## Worker observability and recovery signals
+
+Migration `005_worker_observability.sql` creates the tenant-keyed `orchestration_worker_heartbeats` table. Each durable worker upserts its status, registered skills, last-seen timestamp, current task, last task outcome, startup time, and bounded runtime metadata. Heartbeats are emitted at registration, task transitions, and on the configurable interval `WORKER_HEARTBEAT_INTERVAL_MS` (default 15 seconds). The API classifies a heartbeat as stale when it is older than `WORKER_STALE_SECONDS` (default 60 seconds).
+
+The authenticated `GET /v1/ops/workers` endpoint requires `workers:read` and returns tenant-scoped worker liveness, heartbeat age, current task, and online/busy/draining/stale counts. The authenticated `GET /v1/metrics` endpoint also reports the oldest queued task timestamp and age. Give monitoring credentials only the scopes they need; do not use a wildcard scope for read-only dashboards.
+
+A stale heartbeat is an operational signal, not proof that a worker process is dead: transient network partitions or delayed database writes can also cause it. Alert on sustained staleness and inspect Render worker status/logs before manually restarting. Queue lease expiry and fenced claims remain the recovery authority; heartbeat status never grants ownership of a task or permits settlement.
+
 ## Render hosting integration
 
 The repository root contains `render.yaml`, a Render Blueprint defining two Docker services in the Ohio region:
