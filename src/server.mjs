@@ -1,10 +1,12 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createSecurity, requiredScope } from "./security.mjs";
 import { AgentOrchestrator, InMemoryMemoryStore, SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 
 const port = Number(process.env.PORT || 8787);
+const opsDashboard = await readFile(new URL("../public/ops.html", import.meta.url), "utf8");
 const security = createSecurity({ maxRequests:Number(process.env.API_RATE_LIMIT_PER_MINUTE || 120) });
 const useSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 const store = useSupabase ? new SupabaseMemoryAdapter() : new InMemoryMemoryStore();
@@ -121,6 +123,10 @@ function validateTaskInput(input) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try { await ready; } catch (error) { return send(res, 503, { error: "Persistent orchestration state could not be loaded.", detail: error.message }); }
+  if (req.method === "GET" && url.pathname === "/ops") {
+    res.writeHead(200, { "content-type":"text/html; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff", "x-frame-options":"DENY", "referrer-policy":"no-referrer", "content-security-policy":"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" });
+    return res.end(opsDashboard);
+  }
   if (req.method === "GET" && url.pathname === "/health") {
     return send(res, 200, {
       ok: true, service: "Eleanor Ridge Super Intelligence",
