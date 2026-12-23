@@ -68,6 +68,16 @@ begin
   if p_lease_seconds < 15 or p_lease_seconds > 900 then
     raise exception 'lease_seconds must be between 15 and 900';
   end if;
+  update public.orchestration_tasks task
+  set status='failed', error='Worker lease expired after maximum attempts.', lease_owner=null, lease_token=null, lease_expires_at=null, updated_at=now()
+  where task.status='running' and task.lease_expires_at < now() and task.attempts >= task.max_attempts;
+  update public.orchestration_tasks task
+  set status='blocked', error='A required dependency is missing or did not complete.', updated_at=now()
+  where task.status='queued' and exists (
+    select 1 from unnest(task.depends_on) dependency_id
+    left join public.orchestration_tasks dependency on dependency.id=dependency_id
+    where dependency.id is null or dependency.status in ('failed','blocked')
+  );
   with candidate as (
     select id from public.orchestration_tasks
     where (status = 'queued' or (status = 'running' and lease_expires_at < now()))
@@ -96,7 +106,7 @@ begin
 end;
 $$;
 
-create or replace function public.complete_orchestration_task(p_task_id text, p_worker_id text, p_result jsonb)
+create or replace function public.complete_orchestration_task(p_task_id text, p_worker_id text, p_lease_token uuid, p_result jsonb)
 returns setof public.orchestration_tasks
 language plpgsql
 security definer
@@ -107,7 +117,7 @@ begin
   update public.orchestration_tasks
   set status='completed', result=p_result, error=null, lease_owner=null, lease_token=null,
       lease_expires_at=null, completed_at=now(), updated_at=now()
-  where id=p_task_id and status='running' and lease_owner=p_worker_id
+  where id=p_task_id and status='running' and lease_owner=p_worker_id and lease_token=p_lease_token
     and lease_expires_at > now();
   if not found then return; end if;
   select * into updated from public.orchestration_tasks where id=p_task_id;
@@ -117,7 +127,7 @@ begin
 end;
 $$;
 
-create or replace function public.fail_orchestration_task(p_task_id text, p_worker_id text, p_error text)
+create or replace function public.fail_orchestration_task(p_task_id text, p_worker_id text, p_lease_token uuid, p_error text)
 returns setof public.orchestration_tasks
 language plpgsql
 security definer
@@ -129,7 +139,7 @@ begin
   set status=case when attempts < max_attempts then 'queued' else 'failed' end,
       error=left(coalesce(p_error,'Worker failed'),2000), lease_owner=null, lease_token=null,
       lease_expires_at=null, updated_at=now()
-  where id=p_task_id and status='running' and lease_owner=p_worker_id
+  where id=p_task_id and status='running' and lease_owner=p_worker_id and lease_token=p_lease_token
     and lease_expires_at > now();
   if not found then return; end if;
   select * into updated from public.orchestration_tasks where id=p_task_id;
@@ -140,8 +150,23 @@ end;
 $$;
 
 revoke all on function public.claim_orchestration_task(text,integer) from public, anon, authenticated;
-revoke all on function public.complete_orchestration_task(text,text,jsonb) from public, anon, authenticated;
-revoke all on function public.fail_orchestration_task(text,text,text) from public, anon, authenticated;
+revoke all on function public.complete_orchestration_task(text,text,uuid,jsonb) from public, anon, authenticated;
+revoke all on function public.fail_orchestration_task(text,text,uuid,text) from public, anon, authenticated;
 grant execute on function public.claim_orchestration_task(text,integer) to service_role;
 grant execute on function public.complete_orchestration_task(text,text,jsonb) to service_role;
 grant execute on function public.fail_orchestration_task(text,text,text) to service_role;
+
+create or replace function public.renew_orchestration_task_lease(p_task_id text, p_worker_id text, p_lease_token uuid, p_lease_seconds integer default 60)
+returns setof public.orchestration_tasks language plpgsql security definer set search_path = public as $$
+declare updated public.orchestration_tasks;
+begin
+  if p_lease_seconds < 15 or p_lease_seconds > 900 then raise exception 'lease_seconds must be between 15 and 900'; end if;
+  update public.orchestration_tasks set lease_expires_at=now()+make_interval(secs=>p_lease_seconds), updated_at=now()
+  where id=p_task_id and status='running' and lease_owner=p_worker_id and lease_token=p_lease_token and lease_expires_at > now();
+  if not found then return; end if;
+  select * into updated from public.orchestration_tasks where id=p_task_id;
+  insert into public.orchestration_events(task_id,worker_id,event_type,payload) values (p_task_id,p_worker_id,'task.lease_renewed',jsonb_build_object('lease_expires_at',updated.lease_expires_at));
+  return next updated;
+end; $$;
+revoke all on function public.renew_orchestration_task_lease(text,text,uuid,integer) from public, anon, authenticated;
+grant execute on function public.renew_orchestration_task_lease(text,text,uuid,integer) to service_role;
