@@ -133,7 +133,7 @@ export class OtlpMetricsExporter {
   get status(){return {enabled:this.enabled,protocol:"otlp-http-json",instanceId:this.instanceId,lastSuccessAt:this.lastSuccessAt,lastError:this.lastError,exportFailures:this.exportFailures};}
   #endpoint(){if(!this.endpoint)return null;return /\/v1\/metrics$/.test(this.endpoint)?this.endpoint:this.endpoint+"/v1/metrics";}
   payload(observability){
-    const now=String(Math.trunc(this.now()*1_000_000)),start=String(Math.trunc(this.startedAt*1_000_000));
+    const now=(BigInt(Math.trunc(this.now()))*1000000n).toString(),start=(BigInt(Math.trunc(this.startedAt))*1000000n).toString();
     const resource={attributes:[
       {key:"service.name",value:{stringValue:this.serviceName}},
       {key:"service.instance.id",value:{stringValue:this.instanceId}},
