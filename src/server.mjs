@@ -70,6 +70,10 @@ async function persistOrchestration(snapshot = orchestrator.exportState()) {
   }
 }
 let activeRun = null;
+function recordAudit(event) {
+  security.record(event);
+  if (queueStore) queueStore.recordAudit(event).catch(error => process.stderr.write(`Audit persistence failed: ${error.message}\\n`));
+}
 
 function send(res, status, payload) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options":"nosniff", "x-frame-options":"DENY", "referrer-policy":"no-referrer", "permissions-policy":"camera=(), microphone=(), geolocation=()" });
@@ -128,7 +132,7 @@ const server = createServer(async (req, res) => {
   }
   const credential = security.authenticate(req);
   if (!credential) {
-    security.record({tenantId:null,action:"auth.denied",method:req.method,path:url.pathname});
+    recordAudit({tenantId:null,action:"auth.denied",method:req.method,path:url.pathname});
     return send(res,401,{error:"Unauthorized. Provide a valid bearer token."});
   }
   const scope = requiredScope(req.method,url.pathname);
@@ -166,7 +170,7 @@ const server = createServer(async (req, res) => {
       const matches = await store.search({ embedding: vector, tenantId:req.tenantId, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
       return send(res, 200, { matches: matches.map(m => ({ ...m, decision: similarityDecision(Number(m.similarity)) })) });
     }
-    if (req.method === "GET" && url.pathname === "/v1/security/audit") return send(res,200,{events:security.auditEvents({limit:url.searchParams.get("limit"),tenantId:req.tenantId})});
+    if (req.method === "GET" && url.pathname === "/v1/security/audit") return send(res,200,{events:queueStore ? await queueStore.listAuditEvents({limit:url.searchParams.get("limit"),tenantId:req.tenantId}) : security.auditEvents({limit:url.searchParams.get("limit"),tenantId:req.tenantId})});
     if (req.method === "GET" && url.pathname === "/v1/skills") return send(res, 200, { skills: registry.list() });
     if (req.method === "POST" && url.pathname === "/v1/agents") {
       const input = await body(req);
