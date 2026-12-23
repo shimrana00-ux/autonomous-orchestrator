@@ -6,7 +6,8 @@ import { WorkerRuntime } from "./worker.mjs";
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required to run a durable worker.");
 }
-const queue = new SupabaseQueueAdapter();
+const tenantId = process.env.TENANT_ID || "eleanor-ridge";
+const queue = new SupabaseQueueAdapter({tenantId});
 const memory = new SupabaseMemoryAdapter();
 const embeddings = process.env.OPENAI_API_KEY ? new OpenAICompatibleEmbeddings() : null;
 const chat = process.env.OPENAI_API_KEY ? new OpenAICompatibleChat() : null;
@@ -18,7 +19,7 @@ registry.register("memory.search", {
   handler: async input => {
     if (!embeddings) throw new Error("Embedding provider is not configured.");
     const embedding = await embeddings.embed(String(input.query || ""));
-    return memory.search({ embedding, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
+    return memory.search({ embedding, tenantId, brand: input.brand, pillar: input.pillar, since: input.since, limit: input.limit });
   }
 });
 registry.register("memory.deduplicate", {
@@ -42,7 +43,7 @@ registry.register("memory.write", {
     if (!record.embedding && embeddings) record.embedding = await embeddings.embed([record.title, record.summary, record.tags.join(" ")].join("\n"));
     if (!record.embedding) throw new Error("Provide an embedding or configure OPENAI_API_KEY.");
     if (record.status === "published" && !record.publishedAt) throw new Error("Published memories require publishedAt confirmation.");
-    return memory.upsert(record);
+    return memory.upsert({...record,tenantId});
   }
 });
 registry.register("reasoning.synthesize", {
