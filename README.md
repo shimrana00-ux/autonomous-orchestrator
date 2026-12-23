@@ -43,13 +43,16 @@ curl http://localhost:8787/health
 
 Configure the service before production use:
 
-- `SUPER_INTELLIGENCE_API_KEY`: legacy single-tenant administrator credential; use `TENANT_API_KEYS` for scoped tenant credentials.\n- `TENANT_API_KEYS`: JSON array of `{ token, tenantId, scopes }` records; tokens must be at least 24 characters. Supported scopes include `memory:read`, `memory:write`, `agents:read`, `agents:write`, `tasks:read`, `tasks:write`, `workers:claim`, `workers:settle`, `metrics:read`, and `audit:read`.\n- `API_RATE_LIMIT_PER_MINUTE`: per-tenant/IP API request budget; defaults to 120.
+- `SUPER_INTELLIGENCE_API_KEY`: legacy single-tenant administrator credential; use `TENANT_API_KEYS` for scoped tenant credentials.
+- `TENANT_API_KEYS`: JSON array of `{ token, tenantId, scopes }` records; tokens must be at least 24 characters. Supported scopes include `memory:read`, `memory:write`, `agents:read`, `agents:write`, `tasks:read`, `tasks:write`, `workers:claim`, `workers:settle`, `metrics:read`, and `audit:read`.
+- `API_RATE_LIMIT_PER_MINUTE`: per-tenant/IP API request budget; defaults to 120.
 - `OPENAI_API_KEY`: enables query/write embeddings and model reasoning skills.
 - `EMBEDDING_MODEL`: defaults to `text-embedding-3-small`.
 - `CHAT_MODEL`: defaults to `gpt-4.1-mini`.
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: enables persistent pgvector storage.
 - `PORT`: defaults to 8787.
-- `TENANT_ID`: worker tenant namespace; defaults to `eleanor-ridge`.\n- `WORKER_ID`: optional stable worker identifier.
+- `TENANT_ID`: worker tenant namespace; defaults to `eleanor-ridge`.
+- `WORKER_ID`: optional stable worker identifier.
 - `WORKER_LEASE_SECONDS`: worker lease duration (15–900 seconds; default 60).
 - `WORKER_POLL_INTERVAL_MS`: idle queue polling interval (default 1500).
 
@@ -67,7 +70,8 @@ Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `
 - `POST /v1/queue/:taskId/complete` and `/fail` — settle a task only when the worker owns its unexpired lease.
 - `POST /v1/tasks/run` — local development scheduler only; disabled in durable Supabase mode.
 - `GET /v1/events` — inspect the execution event log.
-- `GET /v1/metrics` — inspect tenant-scoped task-state counts, agent activity, registered skills, and storage mode.\n- `GET /v1/security/audit` — inspect recent tenant-scoped security audit events; requires `audit:read`.
+- `GET /v1/metrics` — inspect tenant-scoped task-state counts, agent activity, registered skills, and storage mode.
+- `GET /v1/security/audit` — inspect recent tenant-scoped security audit events; requires `audit:read`.
 
 ## Durable worker process
 
