@@ -132,3 +132,6 @@ See [Operations and deployment](docs/OPERATIONS.md#external-telemetry-openteleme
 ## Worker-fleet observability
 
 Durable worker processes can export OTLP/HTTP metrics to the same collector as the API. Worker series identify themselves as `eleanor-ridge-worker` and include task lifecycle totals, in-flight work, queue-wait and execution histograms, heartbeat health, lease-renewal failures, and provider circuit denials. Configure `OTEL_EXPORTER_OTLP_ENDPOINT` (or the metrics-specific endpoint) and optional collector headers in the worker runtime secret manager; leave them unset to disable export. See [Worker-fleet telemetry](docs/OPERATIONS.md#worker-fleet-telemetry) for metric scope and cardinality limits.
+
+
+The provisioned Grafana overview includes worker-fleet drilldowns by replica and skill: in-flight slots, task throughput/outcomes, queue-wait and execution p95, heartbeat health, lease failures, provider circuit denials, and skill-level throughput. See [Worker-fleet Grafana dashboard](docs/OPERATIONS.md#worker-fleet-grafana-dashboard).
