@@ -53,8 +53,9 @@ Apply `migrations/001_pgvector.sql` to a Supabase project before enabling persis
 - `POST /v1/agents`, `GET /v1/agents` — register and inspect capability-scoped workers.
 - `POST /v1/tasks`, `GET /v1/tasks`, `POST /v1/tasks/run` — enqueue, inspect, and execute dependency-aware tasks.
 - `GET /v1/events` — inspect the execution event log.
+- `GET /v1/metrics` — inspect live task-state counts, agent activity, registered skills, and storage mode.
 
-Authenticated endpoints require `Authorization: Bearer <SUPER_INTELLIGENCE_API_KEY>`. In-memory mode is for local development and loses records on restart. The current task queue and event log are also process-local, including when Supabase memory storage is enabled. Production should use Supabase and keep the service-role key server-side only.
+Authenticated endpoints require `Authorization: Bearer <SUPER_INTELLIGENCE_API_KEY>`. In-memory mode is for local development and loses records on restart. The current task queue and event log are also process-local, including when Supabase memory storage is enabled. The authenticated metrics endpoint makes this limitation visible by reporting the active storage mode and live in-process task/agent counts; it is operational telemetry, not durable monitoring. Production should use Supabase and keep the service-role key server-side only.
 
 ## Important boundaries
 
