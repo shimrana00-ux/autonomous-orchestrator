@@ -135,7 +135,7 @@ function validateTaskInput(input) {
 const server = createServer(async (req, res) => {
   const startedAt=performance.now();
   const trace=traceContext(req.headers);
-  const requestSpan=traceExporter.startSpan({traceId:trace.traceId,parentSpanId:trace.parentSpanId,name:req.method+" "+normalizeRoute((req.url||"/").split("?")[0]),kind:2,attributes:{"http.request.method":req.method,"http.route":normalizeRoute((req.url||"/").split("?")[0]),"server.address":req.headers.host||"unknown"}});
+  const requestSpan=traceExporter.startSpan({traceId:trace.traceId,spanId:trace.spanId,parentSpanId:trace.parentSpanId,name:req.method+" "+normalizeRoute((req.url||"/").split("?")[0]),kind:2,attributes:{"http.request.method":req.method,"http.route":normalizeRoute((req.url||"/").split("?")[0]),"server.address":req.headers.host||"unknown"}});
   req.trace=trace;
   res.setHeader("x-request-id",trace.requestId);
   res.setHeader("x-trace-id",trace.traceId);
