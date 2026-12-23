@@ -109,11 +109,11 @@ export class AgentOrchestrator {
     this.#agents.set(id, { id, role, skills: new Set(skills), active: false });
     this.#event("agent.registered", { id, role, skills });
   }
-  enqueue({ id = randomUUID(), skill, input = {}, dependsOn = [], priority = 0, traceId = null }) {
+  enqueue({ id = randomUUID(), skill, input = {}, dependsOn = [], priority = 0, traceId = null, traceParentSpanId = null }) {
     if (!skill || !this.registry.get(skill)) throw new Error(`Unknown skill: ${skill}`);
     if (this.#tasks.has(id)) throw new Error(`Duplicate task id: ${id}`);
     if (!Array.isArray(dependsOn) || dependsOn.includes(id)) throw new Error("Invalid task dependencies.");
-    const task = { id, skill, input, dependsOn, priority: Number(priority) || 0, traceId, status: "queued", attempts: 0, result: null, error: null, createdAt: new Date().toISOString() };
+    const task = { id, skill, input, dependsOn, priority: Number(priority) || 0, traceId, traceParentSpanId, status: "queued", attempts: 0, result: null, error: null, createdAt: new Date().toISOString() };
     this.#tasks.set(id, task);
     this.#event("task.queued", { id, skill, dependsOn });
     return structuredClone(task);
@@ -206,7 +206,7 @@ export class AgentOrchestrator {
           try {
             await this.#notifyStateChange();
             const skill = this.registry.get(task.skill);
-            task.result = await skill.handler(structuredClone(task.input), { taskId: task.id, traceId:task.traceId, agent: { id: agent.id, role: agent.role } });
+            task.result = await skill.handler(structuredClone(task.input), { taskId: task.id, traceId:task.traceId, parentSpanId:task.traceParentSpanId, agent: { id: agent.id, role: agent.role } });
             task.status = "completed"; task.error = null;
             this.#event("task.completed", { id: task.id, traceId:task.traceId, agentId: agent.id });
           } catch (error) {
