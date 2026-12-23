@@ -72,6 +72,39 @@ The published container is an immutable deployable artifact, not a hosting servi
 
 The release workflow migrates Supabase, publishes the image, and smoke-tests the currently configured API URL. It does **not** switch a hosting provider to the new image because no hosting provider or deployment credentials are configured in this repository. A successful smoke test therefore verifies the existing production endpoint, not that a new container has been started. Configure the host's image-update mechanism and verify its running image digest before declaring the application deployed.
 
+
+## Render hosting integration
+
+The repository root contains `render.yaml`, a Render Blueprint defining two Docker services in the Ohio region:
+
+- **`eleanor-ridge-super-intelligence-api`**: public API, `/health` health check, graceful shutdown.
+- **`eleanor-ridge-super-intelligence-worker`**: separate durable queue consumer running `node src/worker-entry.mjs`, with a longer shutdown grace period.
+
+Both services use the checked-in Dockerfile and are configured with `autoDeployTrigger: off`. This is intentional: the GitHub production release workflow applies the reviewed database migrations first, then triggers the API and worker deploy hooks for the exact approved commit SHA, waits for the API to report persistent Supabase storage, and runs authenticated smoke checks. Do not turn on Render auto-deploy unless the migration-before-code release ordering is redesigned.
+
+### One-time Render setup
+
+1. In Render, choose **New → Blueprint** and connect `shimrana00-ux/autonomous-orchestrator` on `main`. Review the two proposed services and apply the Blueprint. This one-time Dashboard approval is required to provision the Render resources; the repository change alone does not create a Render account or services.
+2. When prompted, configure these secret environment values on the API service:
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `TENANT_API_KEYS`
+   - `OPENAI_API_KEY` (optional; required for embedding and reasoning skills)
+3. Configure the worker service with `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optional `OPENAI_API_KEY`. The Blueprint supplies `TENANT_ID=eleanor-ridge` and a stable worker ID.
+4. Create a tenant credential in `TENANT_API_KEYS` as a JSON array, for example:
+   `[{"tenantId":"eleanor-ridge","token":"REPLACE_WITH_A_RANDOM_SECRET_OF_AT_LEAST_24_CHARACTERS","scopes":["*"]}]`
+   Generate a unique high-entropy token; do not use the example string. The token used by the production smoke workflow must match a configured credential with `metrics:read` and `audit:read` (or `*`) scopes.
+5. After each service is created, copy its secret **Deploy Hook** URL from that service's Settings → Deploy Hook page. Treat each URL as a password.
+6. In GitHub, open **Settings → Environments → production**. Add the existing `SUPABASE_DB_URL`, `PRODUCTION_API_URL`, and `PRODUCTION_TENANT_API_TOKEN` secrets, plus `RENDER_API_DEPLOY_HOOK_URL` and `RENDER_WORKER_DEPLOY_HOOK_URL`. Protect this environment with required reviewers before running releases.
+
+### Release and verification behavior
+
+The production release workflow calls each Render deploy hook with the exact Git commit SHA in its `ref` parameter. Render's deploy-hook documentation confirms that this parameter requests deployment of the specified commit. The workflow then waits up to ten minutes for `/health` to report `supabase-pgvector` and `supabase-normalized-lease-queue`, and runs the authenticated metrics and audit smoke checks.
+
+A successful hook request means Render accepted the deployment request; it is not by itself proof that the worker started. Confirm the worker's latest deploy is healthy and that its logs show worker registration in Render before sending production tasks. The API health/smoke checks do not independently inspect the worker process.
+
+The GitHub CI suite validates the Blueprint's YAML syntax, API/worker topology, Ohio region, disabled auto-deploy ordering, health path, worker command, and that Supabase secrets are referenced rather than hardcoded. CI does not provision a Render account, create services, or validate live secret values.
+
 ## Release checklist
 
 1. Review the exact commit and dependency changes.
