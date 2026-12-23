@@ -67,7 +67,8 @@ export function createSecurity({ env = process.env, now = () => Date.now(), wind
 
 export function requiredScope(method,path) {
   if (path==="/v1/security/audit") return "audit:read";
-  if (path==="/v1/ops/dead-letters") return "deadletters:read";\n  if (/^\\/v1\\/ops\\/dead-letters\\/\\d+\\/replay$/.test(path)) return "deadletters:replay";
+  if (path==="/v1/ops/dead-letters") return "deadletters:read";
+  if (/^\/v1\/ops\/dead-letters\/\d+\/replay$/.test(path)) return "deadletters:replay";
   if (path==="/v1/ops/workers") return "workers:read";
   if (path==="/v1/ops/queue") return "metrics:read";
   if (path==="/v1/metrics") return "metrics:read";
