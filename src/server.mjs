@@ -55,12 +55,11 @@ registry.register("reasoning.synthesize", {
     return chat.complete({ system, user, temperature: Number.isFinite(input.temperature) ? input.temperature : 0.2, maxTokens: input.maxTokens || 1200 });
   }
 });
-const orchestrator = new AgentOrchestrator({ registry, maxConcurrency: Number(process.env.AGENT_MAX_CONCURRENCY || 3), maxAttempts: 2 });
+const orchestrator = new AgentOrchestrator({ registry, maxConcurrency: Number(process.env.AGENT_MAX_CONCURRENCY || 3), maxAttempts: 2, onStateChange: snapshot => persistOrchestration(snapshot) });
 const ready = orchestrationStore ? orchestrationStore.load().then(snapshot => { if (snapshot) orchestrator.restoreState(snapshot); }) : Promise.resolve();
 let persistenceChain = Promise.resolve();
-async function persistOrchestration() {
+async function persistOrchestration(snapshot = orchestrator.exportState()) {
   if (!orchestrationStore) return;
-  const snapshot = orchestrator.exportState();
   const save = persistenceChain.catch(() => {}).then(() => orchestrationStore.save(snapshot));
   persistenceChain = save;
   try { return await save; } catch (error) {
