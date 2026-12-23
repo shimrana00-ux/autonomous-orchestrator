@@ -157,7 +157,8 @@ test("OTLP trace exporter preserves W3C parentage, resource identity, attributes
  assert.equal(resource.resource.attributes.find(a=>a.key==="service.name").value.stringValue,"eleanor-ridge-worker");
  const emitted=resource.scopeSpans[0].spans[0];
  assert.equal(emitted.traceId,"0123456789abcdef0123456789abcdef");
- assert.equal(emitted.parentSpanId,"0123456789abcdef");\n assert.equal(emitted.spanId,"1111111111111111");
+ assert.equal(emitted.parentSpanId,"0123456789abcdef");
+ assert.equal(emitted.spanId,"1111111111111111");
  assert.equal(emitted.name,"worker.task test.echo");
  assert.equal(emitted.status.code,1);
  assert.equal(emitted.attributes.find(a=>a.key==="eleanor.task.outcome").value.stringValue,"completed");
