@@ -140,7 +140,7 @@ export class OtlpMetricsExporter {
       {key:"service.instance.id",value:{stringValue:this.instanceId}},
       {key:"deployment.environment.name",value:{stringValue:this.environment}}
     ]};
-    const metrics=[],routes=observability.metrics(),aggregate=observability.aggregateMetrics();
+    const metrics=[],isApi=typeof observability.recordRequest==="function";\n    const gauge=(name,description,value,unit="1")=>({name,description,unit,gauge:{dataPoints:[{timeUnixNano:now,asDouble:value}]}});\n    if(isApi){const routes=observability.metrics(),aggregate=observability.aggregateMetrics();
     const counter=(name,description,points)=>({name,description,unit:"{request}",sum:{dataPoints:points,aggregationTemporality:2,isMonotonic:true}});
     const routePoints=field=>[{attributes:[{key:"scope",value:{stringValue:"all"}}],startTimeUnixNano:start,timeUnixNano:now,asInt:String(aggregate[field]||0)},...routes.map(item=>{
       const [method,route]=item.route.split(" ",2);
@@ -159,7 +159,7 @@ export class OtlpMetricsExporter {
       return {attributes:[{key:"http.request.method",value:{stringValue:method}},{key:"http.route",value:{stringValue:route}}],startTimeUnixNano:start,timeUnixNano:now,count:String(item.requests),sum:item.totalDurationMs,explicitBounds:LATENCY_BUCKETS,bucketCounts};
     })];
     metrics.push({name:"eleanor_http_request_duration_ms",description:"HTTP request duration distribution in milliseconds.",unit:"ms",histogram:{dataPoints:histogramPoints,aggregationTemporality:2}});
-    const slo=observability.snapshot(),gauge=(name,description,value,unit="1")=>({name,description,unit,gauge:{dataPoints:[{timeUnixNano:now,asDouble:value}]}});
+    const slo=observability.snapshot();
     metrics.push(gauge("eleanor_slo_good_requests","Requests counted as available in the rolling SLO window.",Math.round(slo.availabilityRatio*slo.sampledRequests),"{request}"));
     metrics.push(gauge("eleanor_slo_sampled_requests","Requests in the rolling SLO window.",slo.sampledRequests,"{request}"));
     metrics.push(gauge("eleanor_slo_availability_target","Configured rolling availability SLO target.",slo.availabilityTarget));
