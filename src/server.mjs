@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createSecurity, requiredScope } from "./security.mjs";
-import { AlertDispatcher, Observability, createStructuredLogger, normalizeRoute, traceContext } from "./observability.mjs";
+import { AlertDispatcher, Observability, OtlpMetricsExporter, createStructuredLogger, normalizeRoute, traceContext } from "./observability.mjs";
 import { AgentOrchestrator, InMemoryMemoryStore, SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 
@@ -12,6 +12,8 @@ const security = createSecurity({ maxRequests:Number(process.env.API_RATE_LIMIT_
 const logger = createStructuredLogger();
 const observability = new Observability({sloTarget:Number(process.env.SLO_AVAILABILITY_TARGET || 0.999),latencyTargetMs:Number(process.env.SLO_LATENCY_TARGET_MS || 1000)});
 const alertDispatcher = new AlertDispatcher({logger});
+const telemetryExporter = new OtlpMetricsExporter({logger});
+telemetryExporter.start(observability);
 const useSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 const store = useSupabase ? new SupabaseMemoryAdapter() : new InMemoryMemoryStore();
 const orchestrationStore = useSupabase ? new SupabaseOrchestrationAdapter() : null;
@@ -160,7 +162,7 @@ const server = createServer(async (req, res) => {
       storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
       orchestrationStorage: queueStore ? "supabase-normalized-lease-queue" : (orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory"),
       embeddings: Boolean(embeddings), reasoning: Boolean(chat),
-      registeredSkills: registry.list().map(skill => skill.name)
+      registeredSkills: registry.list().map(skill => skill.name),\n      telemetry:telemetryExporter.status
     });
   }
   const sourceIp=req.socket.remoteAddress || "unknown";
@@ -355,7 +357,7 @@ const server = createServer(async (req, res) => {
         tasks: { total: tasks.length, byStatus: taskCounts, oldestQueuedAt:oldestQueued ? new Date(oldestQueued).toISOString() : null, oldestQueuedAgeSeconds:oldestQueued ? Math.max(0,Math.floor((Date.now()-oldestQueued)/1000)) : 0 },
         skills: { total: registry.list().length, names: registry.list().map(skill => skill.name) },
         http: { totals: observability.snapshot().totals, routes: observability.metrics() },
-        slo: observability.snapshot()
+        slo: observability.snapshot(),\n        externalTelemetry:telemetryExporter.status
       });
     }
     return send(res, 404, { error: "Route not found." });
