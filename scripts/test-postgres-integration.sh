@@ -104,3 +104,33 @@ begin
 end $dead_letter_replay_test$;
 SQL
 echo "Dead-letter replay integration passed: fresh queued task, retained original, and operator-attributed replay event."
+
+"${PSQL[@]}" <<'SQL'
+-- Shared breaker state is tenant-isolated and half-open probe ownership is atomic.
+do $distributed_circuit_test$
+declare permit record; denied record; breaker public.orchestration_circuit_breakers;
+begin
+ select * into permit from public.acquire_orchestration_circuit_permit('eleanor-ridge','integration.provider','breaker-worker-a',2,1000,30);
+ if not permit.allowed or permit.state<>'closed' then raise exception 'initial distributed breaker permit denied'; end if;
+ perform * from public.record_orchestration_circuit_failure('eleanor-ridge','integration.provider',2,1000,null);
+ select * into breaker from public.orchestration_circuit_breakers where tenant_id='eleanor-ridge' and skill='integration.provider';
+ if breaker.state<>'closed' or breaker.consecutive_failures<>1 then raise exception 'first distributed failure did not remain closed'; end if;
+ perform * from public.record_orchestration_circuit_failure('eleanor-ridge','integration.provider',2,1000,null);
+ select * into breaker from public.orchestration_circuit_breakers where tenant_id='eleanor-ridge' and skill='integration.provider';
+ if breaker.state<>'open' or breaker.consecutive_failures<>2 then raise exception 'threshold did not open shared breaker'; end if;
+ select * into denied from public.acquire_orchestration_circuit_permit('eleanor-ridge','integration.provider','breaker-worker-b',2,1000,30);
+ if denied.allowed then raise exception 'open breaker allowed provider traffic before cooldown'; end if;
+ update public.orchestration_circuit_breakers set opened_at=clock_timestamp()-interval '2 seconds'
+ where tenant_id='eleanor-ridge' and skill='integration.provider';
+ select * into permit from public.acquire_orchestration_circuit_permit('eleanor-ridge','integration.provider','breaker-worker-a',2,1000,30);
+ if not permit.allowed or permit.state<>'half-open' or permit.probe_token is null then raise exception 'first recovery probe was not granted'; end if;
+ select * into denied from public.acquire_orchestration_circuit_permit('eleanor-ridge','integration.provider','breaker-worker-b',2,1000,30);
+ if denied.allowed then raise exception 'multiple workers acquired simultaneous half-open probes'; end if;
+ perform public.record_orchestration_circuit_success('eleanor-ridge','integration.provider',permit.probe_token);
+ select * into breaker from public.orchestration_circuit_breakers where tenant_id='eleanor-ridge' and skill='integration.provider';
+ if breaker.state<>'closed' or breaker.consecutive_failures<>0 or breaker.probe_token is not null then raise exception 'successful probe did not close/reset shared breaker'; end if;
+ select * into permit from public.acquire_orchestration_circuit_permit('other-tenant','integration.provider','other-worker',2,1000,30);
+ if not permit.allowed or permit.state<>'closed' then raise exception 'circuit state leaked across tenants'; end if;
+end $distributed_circuit_test$;
+SQL
+echo "Distributed circuit breaker integration passed: shared failure threshold, cooldown rejection, one atomic half-open probe, successful recovery, and tenant isolation."
