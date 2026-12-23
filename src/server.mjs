@@ -162,7 +162,8 @@ const server = createServer(async (req, res) => {
       storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
       orchestrationStorage: queueStore ? "supabase-normalized-lease-queue" : (orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory"),
       embeddings: Boolean(embeddings), reasoning: Boolean(chat),
-      registeredSkills: registry.list().map(skill => skill.name),\n      telemetry:telemetryExporter.status
+      registeredSkills: registry.list().map(skill => skill.name),
+      telemetry:telemetryExporter.status
     });
   }
   const sourceIp=req.socket.remoteAddress || "unknown";
@@ -370,7 +371,9 @@ server.listen(port, () => process.stdout.write(`Super Intelligence listening on 
 function shutdown(signal) {
   process.stdout.write(`Received ${signal}; shutting down gracefully.\\n`);
   server.close(error => {
-    if (error) { process.stderr.write(`Shutdown error: ${error.message}\\n`); process.exitCode = 1; }
+    void telemetryExporter.shutdown(observability).finally(()=>{
+      if (error) { process.stderr.write(`Shutdown error: ${error.message}\\n`); process.exitCode = 1; }
+    });
   });
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
