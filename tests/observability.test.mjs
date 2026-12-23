@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {AlertDispatcher,Observability,OtlpMetricsExporter,createStructuredLogger,normalizeRoute,traceContext} from "../src/observability.mjs";
+import {AlertDispatcher,Observability,OtlpMetricsExporter,OtlpTraceExporter,createStructuredLogger,normalizeRoute,traceContext} from "../src/observability.mjs";
 
 test("trace context accepts W3C traceparent and rejects malformed context",()=>{
  const trace=traceContext({traceparent:"00-0123456789abcdef0123456789abcdef-0123456789abcdef-01","x-request-id":"req-123"});
@@ -143,4 +143,31 @@ test("worker fleet telemetry exports bounded task, heartbeat, lease, circuit, an
  const exporter=new OtlpMetricsExporter({endpoint:"http://collector:4318",serviceName:"eleanor-ridge-worker",instanceId:"worker-fleet-test",now:()=>now});
  const metrics=exporter.payload(fleet).resourceMetrics[0].scopeMetrics[0].metrics;assert.ok(metrics.some(m=>m.name==="eleanor_worker_tasks"));assert.ok(metrics.some(m=>m.name==="eleanor_worker_in_flight_tasks"));assert.equal(metrics.find(m=>m.name==="eleanor_worker_queue_depth").gauge.dataPoints[0].asDouble,125);assert.equal(metrics.find(m=>m.name==="eleanor_worker_oldest_queued_age_seconds").gauge.dataPoints[0].asDouble,420);assert.ok(metrics.some(m=>m.name==="eleanor_worker_last_heartbeat_timestamp_seconds"));assert.ok(metrics.some(m=>m.name==="eleanor_worker_queue_wait_duration_ms"));assert.ok(metrics.some(m=>m.name==="eleanor_worker_execution_duration_ms"));
  const skillMetric=metrics.find(m=>m.name==="eleanor_worker_skill_tasks");assert.ok(skillMetric);assert.equal(skillMetric.sum.dataPoints.length,8);assert.ok(skillMetric.sum.dataPoints.some(p=>p.attributes.some(a=>a.key==="skill"&&a.value.stringValue==="memory.search")));
+});
+
+test("OTLP trace exporter preserves W3C parentage, resource identity, attributes, and status",async()=>{
+ let request;let now=1_700_000_000_000;
+ const exporter=new OtlpTraceExporter({endpoint:"https://collector.example.test/otlp",serviceName:"eleanor-ridge-worker",instanceId:"worker-trace-test",now:()=>now,fetchImpl:async(url,options)=>{request={url,options};return new Response(null,{status:200});}});
+ const span=exporter.startSpan({traceId:"0123456789abcdef0123456789abcdef",parentSpanId:"0123456789abcdef",name:"worker.task test.echo",kind:1,attributes:{"eleanor.task.id":"task-trace-1","messaging.operation":"process"}});
+ now+=125;span.end({attributes:{"eleanor.task.outcome":"completed"},statusCode:1});
+ assert.equal(exporter.status.queuedSpans,1);
+ assert.deepEqual(await exporter.flush(),{sent:1});
+ assert.equal(request.url,"https://collector.example.test/otlp/v1/traces");
+ const payload=JSON.parse(request.options.body);const resource=payload.resourceSpans[0];
+ assert.equal(resource.resource.attributes.find(a=>a.key==="service.name").value.stringValue,"eleanor-ridge-worker");
+ const emitted=resource.scopeSpans[0].spans[0];
+ assert.equal(emitted.traceId,"0123456789abcdef0123456789abcdef");
+ assert.equal(emitted.parentSpanId,"0123456789abcdef");
+ assert.equal(emitted.name,"worker.task test.echo");
+ assert.equal(emitted.status.code,1);
+ assert.equal(emitted.attributes.find(a=>a.key==="eleanor.task.outcome").value.stringValue,"completed");
+ assert.equal(exporter.status.queuedSpans,0);
+});
+
+test("OTLP trace exporter bounds memory, retries failed batches, and stays disabled without endpoint",async()=>{
+ const disabled=new OtlpTraceExporter({endpoint:""});assert.equal(disabled.enabled,false);assert.deepEqual(await disabled.flush(),{sent:0,reason:"not-configured"});
+ let calls=0;const exporter=new OtlpTraceExporter({endpoint:"http://collector:4318",maxQueue:64,fetchImpl:async()=>{calls++;return new Response("unavailable",{status:503});},logger:{warn(){}}});
+ for(let i=0;i<70;i++){const span=exporter.startSpan({name:"bounded.span"});span.end();}
+ assert.equal(exporter.status.queuedSpans,64);assert.equal(exporter.status.droppedSpans,6);
+ const failed=await exporter.flush();assert.equal(failed.reason,"export-failed");assert.equal(calls,1);assert.equal(exporter.status.queuedSpans,64);assert.equal(exporter.status.exportFailures,1);
 });
