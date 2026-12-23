@@ -121,7 +121,7 @@ test("OTLP exporter is disabled by default and records collector failures withou
 
 test("OTLP aggregate counters include traffic beyond the bounded per-route label set",async()=>{
  const telemetry=new Observability();
- for(let i=0;i<250;i++)telemetry.recordRequest({method:"GET",route:"/tenant/"+i,status:200,durationMs:75});
+ for(let i=0;i<250;i++)telemetry.recordRequest({method:"GET",route:"/tenant/record-"+i,status:200,durationMs:75});
  const exporter=new OtlpMetricsExporter({endpoint:"http://collector:4318",instanceId:"bounded-route-test",fetchImpl:async()=>new Response(null,{status:200})});
  const metrics=exporter.payload(telemetry).resourceMetrics[0].scopeMetrics[0].metrics;
  const requests=metrics.find(metric=>metric.name==="eleanor_http_requests").sum.dataPoints;
