@@ -119,3 +119,70 @@ export class AlertDispatcher {
     return alerts;
   }
 }
+
+
+export class OtlpMetricsExporter {
+  constructor({endpoint=process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT||process.env.OTEL_EXPORTER_OTLP_ENDPOINT||"",headers=process.env.OTEL_EXPORTER_OTLP_HEADERS||"",serviceName="eleanor-ridge-super-intelligence",environment=process.env.NODE_ENV||"production",instanceId=randomUUID(),fetchImpl=fetch,now=()=>Date.now(),logger=createStructuredLogger(),timeoutMs=5000}={}) {
+    this.endpoint=String(endpoint).trim().replace(/\/$/,"");
+    this.headers=Object.fromEntries(String(headers).split(",").map(part=>part.trim()).filter(Boolean).map(part=>{const index=part.indexOf("=");return index>0?[part.slice(0,index).trim(),part.slice(index+1).trim()]:["",""]}).filter(([key])=>key));
+    this.serviceName=serviceName;this.environment=environment;this.instanceId=instanceId;this.fetch=fetchImpl;this.now=now;this.logger=logger;this.timeoutMs=timeoutMs;this.startedAt=this.now();this.timer=null;this.inFlight=null;this.lastSuccessAt=null;this.lastError=null;this.exportFailures=0;
+  }
+  get enabled(){return Boolean(this.endpoint);}
+  get status(){return {enabled:this.enabled,protocol:"otlp-http-json",instanceId:this.instanceId,lastSuccessAt:this.lastSuccessAt,lastError:this.lastError,exportFailures:this.exportFailures};}
+  #endpoint(){if(!this.endpoint)return null;return /\/v1\/metrics$/.test(this.endpoint)?this.endpoint:this.endpoint+"/v1/metrics";}
+  payload(observability){
+    const now=String(Math.trunc(this.now()*1_000_000)),start=String(Math.trunc(this.startedAt*1_000_000));
+    const resource={attributes:[
+      {key:"service.name",value:{stringValue:this.serviceName}},
+      {key:"service.instance.id",value:{stringValue:this.instanceId}},
+      {key:"deployment.environment.name",value:{stringValue:this.environment}}
+    ]};
+    const metrics=[],routes=observability.metrics();
+    const counter=(name,description,points)=>({name,description,unit:"{request}",sum:{dataPoints:points,aggregationTemporality:2,isMonotonic:true}});
+    const routePoints=field=>routes.map(item=>{
+      const [method,route]=item.route.split(" ",2);
+      return {attributes:[{key:"http.request.method",value:{stringValue:method}},{key:"http.route",value:{stringValue:route}}],startTimeUnixNano:start,timeUnixNano:now,asInt:String(item[field]||0)};
+    });
+    metrics.push(counter("eleanor_http_requests","Total HTTP requests observed by this service instance.",routePoints("requests")));
+    metrics.push(counter("eleanor_http_errors","HTTP responses with status 4xx or 5xx.",routePoints("errors")));
+    metrics.push(counter("eleanor_http_server_errors","HTTP responses with status 5xx.",routePoints("serverErrors")));
+    const histogramPoints=routes.map(item=>{
+      const [method,route]=item.route.split(" ",2);let prior=0;
+      const bucketCounts=LATENCY_BUCKETS.map(bound=>{const cumulative=item.buckets[bound]||0;const count=Math.max(0,cumulative-prior);prior=cumulative;return String(count);});
+      bucketCounts.push(String(Math.max(0,item.requests-prior)));
+      return {attributes:[{key:"http.request.method",value:{stringValue:method}},{key:"http.route",value:{stringValue:route}}],startTimeUnixNano:start,timeUnixNano:now,count:String(item.requests),sum:item.totalDurationMs,explicitBounds:LATENCY_BUCKETS,bucketCounts};
+    });
+    metrics.push({name:"eleanor_http_request_duration_ms",description:"HTTP request duration distribution in milliseconds.",unit:"ms",histogram:{dataPoints:histogramPoints,aggregationTemporality:2}});
+    const slo=observability.snapshot(),gauge=(name,description,value,unit="1")=>({name,description,unit,gauge:{dataPoints:[{timeUnixNano:now,asDouble:value}]}});
+    metrics.push(gauge("eleanor_slo_good_requests","Requests counted as available in the rolling SLO window.",Math.round(slo.availabilityRatio*slo.sampledRequests),"{request}"));
+    metrics.push(gauge("eleanor_slo_sampled_requests","Requests in the rolling SLO window.",slo.sampledRequests,"{request}"));
+    metrics.push(gauge("eleanor_slo_availability_target","Configured rolling availability SLO target.",slo.availabilityTarget));
+    metrics.push(gauge("eleanor_slo_latency_p95_ms","Rolling p95 HTTP request latency in milliseconds.",slo.p95Ms,"ms"));
+    metrics.push(gauge("eleanor_slo_latency_target_ms","Configured rolling p95 latency target in milliseconds.",slo.latencyTargetMs,"ms"));
+    return {resourceMetrics:[{resource,scopeMetrics:[{scope:{name:"eleanor-ridge.observability",version:"1.0.0"},metrics}]}]};
+  }
+  async flush(observability){
+    if(!this.enabled)return {sent:false,reason:"not-configured"};
+    if(this.inFlight)return this.inFlight;
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),this.timeoutMs);timer.unref?.();
+    this.inFlight=(async()=>{
+      try{
+        const response=await this.fetch(this.#endpoint(),{method:"POST",headers:{"content-type":"application/json",...this.headers},body:JSON.stringify(this.payload(observability)),signal:controller.signal});
+        if(!response.ok)throw new Error("OTLP collector returned HTTP "+response.status);
+        this.lastSuccessAt=new Date(this.now()).toISOString();this.lastError=null;return {sent:true};
+      }catch(error){
+        this.exportFailures++;this.lastError=String(error?.message||error).slice(0,240);
+        this.logger.warn("OTLP metrics export failed",{instanceId:this.instanceId,error:this.lastError,exportFailures:this.exportFailures});
+        return {sent:false,reason:"export-failed"};
+      }finally{clearTimeout(timer);this.inFlight=null;}
+    })();
+    return this.inFlight;
+  }
+  start(observability,{intervalMs=Number(process.env.OTEL_METRIC_EXPORT_INTERVAL_MS||15000)}={}){
+    if(!this.enabled||this.timer)return this;
+    const interval=Math.max(5000,Math.min(60000,Number(intervalMs)||15000));
+    this.timer=setInterval(()=>{void this.flush(observability);},interval);this.timer.unref?.();
+    void this.flush(observability);return this;
+  }
+  async shutdown(observability){if(this.timer)clearInterval(this.timer);this.timer=null;return this.flush(observability);}
+}
