@@ -13,7 +13,12 @@ export function traceContext(headers={}) {
   return {traceId,spanId:randomUUID().replaceAll("-","").slice(0,16),parentSpanId,requestId};
 }
 
-export function childTraceparent(traceId){\n  if(typeof traceId!=="string"||! /^[0-9a-f]{32}$/i.test(traceId))return null;\n  return `00-${traceId.toLowerCase()}-${randomUUID().replaceAll("-","").slice(0,16)}-01`;\n}\n\nexport function normalizeRoute(pathname) {
+export function childTraceparent(traceId){
+  if(typeof traceId!=="string"||! /^[0-9a-f]{32}$/i.test(traceId))return null;
+  return `00-${traceId.toLowerCase()}-${randomUUID().replaceAll("-","").slice(0,16)}-01`;
+}
+
+export function normalizeRoute(pathname) {
   return String(pathname||"/").split("?")[0].split("/").map(part=>{
     if(!part)return part;
     if(/^\d+$/.test(part)||/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(part))return ":id";
