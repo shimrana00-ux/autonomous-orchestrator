@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { verifyProduction } from "../scripts/production-smoke.mjs";
 
-test("Supabase release bundle mirrors all four ordered root migrations",async()=>{
+test("Supabase release bundle mirrors all five ordered root migrations",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"er-migrations-"));
  try{
   execFileSync("bash",["scripts/prepare-supabase-migrations.sh",dir],{stdio:"pipe"});
@@ -15,9 +15,10 @@ test("Supabase release bundle mirrors all four ordered root migrations",async()=
    "20261222000100_001_pgvector.sql",
    "20261222000200_002_orchestration_state.sql",
    "20261222000300_003_normalized_queue.sql",
-   "20261222000400_004_tenant_security.sql"
+   "20261222000400_004_tenant_security.sql",
+   "20261223000100_005_worker_observability.sql"
   ]);
-  const sources=["001_pgvector.sql","002_orchestration_state.sql","003_normalized_queue.sql","004_tenant_security.sql"];
+  const sources=["001_pgvector.sql","002_orchestration_state.sql","003_normalized_queue.sql","004_tenant_security.sql","005_worker_observability.sql"];
   for(let i=0;i<files.length;i++){
    assert.equal(await readFile(join(dir,files[i]),"utf8"),await readFile(join("migrations",sources[i]),"utf8"));
   }
