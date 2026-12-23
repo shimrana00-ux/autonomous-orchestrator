@@ -7,7 +7,7 @@ services:
     branch: main
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    autoDeployTrigger: off
+    autoDeployTrigger: "off"
     maxShutdownDelaySeconds: 120
     envVars:
       - key: NODE_ENV
@@ -31,7 +31,7 @@ services:
     branch: main
     dockerfilePath: ./Dockerfile
     dockerCommand: node src/worker-entry.mjs
-    autoDeployTrigger: off
+    autoDeployTrigger: "off"
     maxShutdownDelaySeconds: 300
     envVars:
       - key: NODE_ENV
