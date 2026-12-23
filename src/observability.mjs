@@ -140,7 +140,8 @@ export class OtlpMetricsExporter {
       {key:"service.instance.id",value:{stringValue:this.instanceId}},
       {key:"deployment.environment.name",value:{stringValue:this.environment}}
     ]};
-    const metrics=[],isApi=typeof observability.recordRequest==="function";\n    const gauge=(name,description,value,unit="1")=>({name,description,unit,gauge:{dataPoints:[{timeUnixNano:now,asDouble:value}]}});\n    if(isApi){const routes=observability.metrics(),aggregate=observability.aggregateMetrics();
+    const metrics=[],isApi=typeof observability.recordRequest==="function";
+    const gauge=(name,description,value,unit="1")=>({name,description,unit,gauge:{dataPoints:[{timeUnixNano:now,asDouble:value}]}});\n    if(isApi){const routes=observability.metrics(),aggregate=observability.aggregateMetrics();
     const counter=(name,description,points)=>({name,description,unit:"{request}",sum:{dataPoints:points,aggregationTemporality:2,isMonotonic:true}});
     const routePoints=field=>[{attributes:[{key:"scope",value:{stringValue:"all"}}],startTimeUnixNano:start,timeUnixNano:now,asInt:String(aggregate[field]||0)},...routes.map(item=>{
       const [method,route]=item.route.split(" ",2);
