@@ -113,12 +113,12 @@ export class SupabaseQueueAdapter {
   }
   async #rpc(name,args){return this.#request(`rpc/${name}`,{method:"POST",body:JSON.stringify(args)});}
   async registerAgent({id,role,skills,tenantId=this.tenantId}){
-    const rows=await this.#request(`orchestration_agents?on_conflict=tenant_id,id${encodeURIComponent(tenantId)}`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,role,skills,status:"active",updated_at:new Date().toISOString()})});
+    const rows=await this.#request(`orchestration_agents?on_conflict=tenant_id,id`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,role,skills,status:"active",updated_at:new Date().toISOString()})});
     return rows?.[0]??null;
   }
   async listAgents({tenantId=this.tenantId}={}){return this.#request(`orchestration_agents?tenant_id=eq.${encodeURIComponent(tenantId)}&select=id,tenant_id,role,skills,status,created_at,updated_at&order=created_at.asc`);}
   async enqueueTask({id,skill,input={},dependsOn=[],priority=0,idempotencyKey=null,maxAttempts=2,tenantId=this.tenantId}){
-    const rows=await this.#request(`orchestration_tasks?on_conflict=tenant_id,idempotency_key&select=*${encodeURIComponent(tenantId)}`,{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,skill,input,depends_on:dependsOn,priority,status:"queued",attempts:0,max_attempts:maxAttempts,idempotency_key:idempotencyKey})});
+    const rows=await this.#request(`orchestration_tasks?on_conflict=tenant_id,idempotency_key&select=*`,{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({id,tenant_id:tenantId,skill,input,depends_on:dependsOn,priority,status:"queued",attempts:0,max_attempts:maxAttempts,idempotency_key:idempotencyKey})});
     if(rows?.[0])return rows[0];
     if(idempotencyKey){const existing=await this.#request(`orchestration_tasks?tenant_id=eq.${encodeURIComponent(tenantId)}&idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=*`);if(existing?.[0])return existing[0];}
     throw new Error("Task was not inserted; verify its ID and tenant-scoped idempotency key.");
