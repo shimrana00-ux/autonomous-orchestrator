@@ -163,6 +163,20 @@ const server = createServer(async (req, res) => {
       finally { activeRun = null; }
     }
     if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: orchestrator.events(200) });
+    if (req.method === "GET" && url.pathname === "/v1/metrics") {
+      const tasks = orchestrator.tasks();
+      const taskCounts = Object.fromEntries(["queued", "running", "completed", "failed", "blocked"].map(status => [status, tasks.filter(task => task.status === status).length]));
+      const agents = orchestrator.agents();
+      return send(res, 200, {
+        service: "Eleanor Ridge Super Intelligence",
+        generatedAt: new Date().toISOString(),
+        storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
+        activeRun: Boolean(activeRun),
+        agents: { total: agents.length, active: agents.filter(agent => agent.active).length },
+        tasks: { total: tasks.length, byStatus: taskCounts },
+        skills: { total: registry.list().length, names: registry.list().map(skill => skill.name) }
+      });
+    }
     return send(res, 404, { error: "Route not found." });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
