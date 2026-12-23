@@ -99,3 +99,60 @@ export class SupabaseOrchestrationAdapter {
     return rows?.[0] ?? null;
   }
 }
+
+
+export class SupabaseQueueAdapter {
+  constructor({ url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY, fetchImpl = fetch } = {}) {
+    if (!url || !serviceKey) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
+    this.url = url.replace(/\/$/, "");
+    this.key = serviceKey;
+    this.fetch = fetchImpl;
+  }
+  async #request(path, options = {}) {
+    const response = await this.fetch(`${this.url}/rest/v1/${path}`, {
+      ...options,
+      headers: { apikey:this.key, Authorization:`Bearer ${this.key}`, "Content-Type":"application/json", ...(options.headers || {}) }
+    });
+    if (!response.ok) throw new Error(`Supabase queue storage returned ${response.status}: ${(await response.text()).slice(0,300)}`);
+    return response.status === 204 ? null : response.json();
+  }
+  async #rpc(name, args) { return this.#request(`rpc/${name}`, { method:"POST", body:JSON.stringify(args) }); }
+  async registerAgent({ id, role, skills }) {
+    const rows = await this.#request("orchestration_agents?on_conflict=id", {
+      method:"POST", headers:{ Prefer:"resolution=merge-duplicates,return=representation" },
+      body:JSON.stringify({ id, role, skills, status:"active", updated_at:new Date().toISOString() })
+    });
+    return rows?.[0] ?? null;
+  }
+  async listAgents() { return this.#request("orchestration_agents?select=id,role,skills,status,created_at,updated_at&order=created_at.asc"); }
+  async enqueueTask({ id, skill, input = {}, dependsOn = [], priority = 0, idempotencyKey = null, maxAttempts = 2 }) {
+    const rows = await this.#request("orchestration_tasks?on_conflict=idempotency_key&select=*", {
+      method:"POST", headers:{ Prefer:"resolution=ignore-duplicates,return=representation" },
+      body:JSON.stringify({ id, skill, input, depends_on:dependsOn, priority, status:"queued", attempts:0, max_attempts:maxAttempts, idempotency_key:idempotencyKey })
+    });
+    if (rows?.[0]) return rows[0];
+    if (idempotencyKey) {
+      const existing = await this.#request(`orchestration_tasks?idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=*`);
+      if (existing?.[0]) return existing[0];
+    }
+    throw new Error("Task was not inserted; verify its ID and idempotency key.");
+  }
+  async listTasks({ limit = 200 } = {}) {
+    return this.#request(`orchestration_tasks?select=*&order=created_at.desc&limit=${Math.max(1,Math.min(1000,Number(limit)||200))}`);
+  }
+  async claimTask({ workerId, leaseSeconds = 60 }) {
+    const rows = await this.#rpc("claim_orchestration_task", { p_worker_id:workerId, p_lease_seconds:leaseSeconds });
+    return rows?.[0] ?? null;
+  }
+  async completeTask({ taskId, workerId, result }) {
+    const rows = await this.#rpc("complete_orchestration_task", { p_task_id:taskId, p_worker_id:workerId, p_result:result ?? null });
+    return rows?.[0] ?? null;
+  }
+  async failTask({ taskId, workerId, error }) {
+    const rows = await this.#rpc("fail_orchestration_task", { p_task_id:taskId, p_worker_id:workerId, p_error:String(error).slice(0,2000) });
+    return rows?.[0] ?? null;
+  }
+  async listEvents({ limit = 200 } = {}) {
+    return this.#request(`orchestration_events?select=*&order=created_at.desc&limit=${Math.max(1,Math.min(1000,Number(limit)||200))}`);
+  }
+}
