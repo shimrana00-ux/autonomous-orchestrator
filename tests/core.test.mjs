@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cosineSimilarity, similarityDecision, InMemoryMemoryStore, SkillRegistry, AgentOrchestrator } from "../src/core.mjs";
+
+test("cosine similarity handles identical and orthogonal vectors", () => {
+  assert.equal(cosineSimilarity([1,0], [1,0]), 1);
+  assert.equal(cosineSimilarity([1,0], [0,1]), 0);
+});
+test("similarity thresholds classify reject, review, keep", () => {
+  assert.equal(similarityDecision(.9), "reject");
+  assert.equal(similarityDecision(.84), "review");
+  assert.equal(similarityDecision(.4), "keep");
+});
+test("memory search isolates brands and ranks by semantic similarity", async () => {
+  const store = new InMemoryMemoryStore();
+  await store.upsert({ brand:"Eleanor Ridge", title:"Agent memory", status:"published", publishedAt:new Date().toISOString(), embedding:[1,0] });
+  await store.upsert({ brand:"The Wealth Playbook", title:"Portfolio allocation", status:"published", publishedAt:new Date().toISOString(), embedding:[1,0] });
+  const found = await store.search({ brand:"Eleanor Ridge", embedding:[1,0] });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].similarity, 1);
+});
+test("orchestrator respects dependencies and agent skill capabilities", async () => {
+  const registry = new SkillRegistry();
+  registry.register("research", { handler: async ({ topic }) => ({ source:topic }) });
+  registry.register("write", { handler: async ({ source }) => ({ script:`about ${source}` }) });
+  const engine = new AgentOrchestrator({ registry, maxConcurrency:2 });
+  engine.registerAgent({ id:"researcher", role:"Research", skills:["research"] });
+  engine.registerAgent({ id:"writer", role:"Writer", skills:["write"] });
+  engine.enqueue({ id:"a", skill:"research", input:{ topic:"vector memory" } });
+  engine.enqueue({ id:"b", skill:"write", input:{ source:"vector memory" }, dependsOn:["a"] });
+  const result = await engine.run();
+  assert.deepEqual(result.tasks.map(t=>t.status), ["completed","completed"]);
+});
+test("failed prerequisites block downstream work without hanging", async () => {
+  const registry = new SkillRegistry();
+  registry.register("fail", { handler: async () => { throw new Error("expected"); } });
+  registry.register("next", { handler: async () => "should not run" });
+  const engine = new AgentOrchestrator({ registry, maxAttempts:1 });
+  engine.registerAgent({ id:"a", role:"worker", skills:["fail","next"] });
+  engine.enqueue({ id:"a1", skill:"fail" });
+  engine.enqueue({ id:"b1", skill:"next", dependsOn:["a1"] });
+  const result = await engine.run();
+  assert.equal(result.tasks.find(t=>t.id==="a1").status, "failed");
+  assert.equal(result.tasks.find(t=>t.id==="b1").status, "blocked");
+});
+test("tasks without a capable agent are blocked instead of looping forever", async () => {
+  const registry = new SkillRegistry();
+  registry.register("special", { handler: async () => true });
+  const engine = new AgentOrchestrator({ registry });
+  engine.registerAgent({ id:"general", role:"General", skills:["other"] });
+  engine.enqueue({ id:"orphan", skill:"special" });
+  const result = await engine.run();
+  assert.equal(result.tasks[0].status, "blocked");
+});
