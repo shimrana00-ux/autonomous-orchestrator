@@ -77,3 +77,28 @@ test("memory normalization rejects invalid status, empty vectors, and unsafe sou
   await assert.rejects(() => store.upsert({ brand:"Eleanor Ridge", title:"Unsafe source", embedding:[1], sourceUrls:["javascript:alert(1)"] }), /HTTP\(S\) URLs/);
   await assert.rejects(() => store.upsert({ brand:"Eleanor Ridge", title:"Invalid date", embedding:[1], publishedAt:"not-a-date" }), /valid date/);
 });
+
+test("orchestration state restores agents, completed work, events, and requeues interrupted work", async () => {
+  const registry = new SkillRegistry();
+  registry.register("work", { handler: async ({ value }) => value });
+  const source = new AgentOrchestrator({ registry, maxAttempts: 2 });
+  source.registerAgent({ id:"worker", role:"Worker", skills:["work"] });
+  source.enqueue({ id:"done", skill:"work", input:{ value:7 } });
+  await source.run();
+  const snapshot = source.exportState();
+  snapshot.tasks.push({ id:"interrupted", skill:"work", input:{ value:9 }, dependsOn:[], priority:0, status:"running", attempts:1, result:null, error:null, createdAt:new Date().toISOString() });
+  const restored = new AgentOrchestrator({ registry, maxAttempts: 2 });
+  restored.restoreState(snapshot);
+  assert.equal(restored.agents()[0].active, false);
+  assert.equal(restored.tasks().find(task => task.id === "done").status, "completed");
+  assert.equal(restored.tasks().find(task => task.id === "interrupted").status, "queued");
+  assert.ok(restored.events().some(event => event.type === "orchestration.restored"));
+  const rerun = await restored.run();
+  assert.equal(rerun.tasks.find(task => task.id === "interrupted").status, "completed");
+});
+test("orchestration state rejects unregistered capabilities", () => {
+  const registry = new SkillRegistry();
+  registry.register("safe", { handler: async () => true });
+  const engine = new AgentOrchestrator({ registry });
+  assert.throws(() => engine.restoreState({ version:1, agents:[{id:"x",role:"x",skills:["unknown"]}], tasks:[], events:[] }), /Invalid agent/);
+});
