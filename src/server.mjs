@@ -358,7 +358,8 @@ const server = createServer(async (req, res) => {
         tasks: { total: tasks.length, byStatus: taskCounts, oldestQueuedAt:oldestQueued ? new Date(oldestQueued).toISOString() : null, oldestQueuedAgeSeconds:oldestQueued ? Math.max(0,Math.floor((Date.now()-oldestQueued)/1000)) : 0 },
         skills: { total: registry.list().length, names: registry.list().map(skill => skill.name) },
         http: { totals: observability.snapshot().totals, routes: observability.metrics() },
-        slo: observability.snapshot(),\n        externalTelemetry:telemetryExporter.status
+        slo: observability.snapshot(),
+        externalTelemetry:telemetryExporter.status
       });
     }
     return send(res, 404, { error: "Route not found." });
