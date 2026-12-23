@@ -36,3 +36,4 @@ jobs:
       - run: npm test
       - run: bash scripts/test-postgres-integration.sh
       - run: bash scripts/test-container.sh
+      - run: bash scripts/test-render-blueprint.sh
