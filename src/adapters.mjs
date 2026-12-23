@@ -5,8 +5,9 @@ export class OpenAICompatibleEmbeddings {
     this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, ""); this.fetch=fetchImpl;
   }
   async embed(text,{traceId=null}={}) {
+    const traceparent=childTraceparent(traceId);
     const response = await this.fetch(`${this.baseUrl}/embeddings`, {
-      method: "POST", headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(childTraceparent(traceId)?{traceparent:childTraceparent(traceId)}:{}) },
+      method: "POST", headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(traceparent?{traceparent}:{}) },
       body: JSON.stringify({ model: this.model, input: text })
     });
     if (!response.ok) throw new Error(`Embedding provider returned ${response.status}: ${(await response.text()).slice(0,300)}`);
@@ -45,9 +46,10 @@ export class OpenAICompatibleChat {
     this.apiKey = apiKey; this.model = model; this.baseUrl = baseUrl.replace(/\/$/, ""); this.fetch=fetchImpl;
   }
   async complete({ system, user, temperature = 0.2, maxTokens = 1200, traceId = null }) {
+    const traceparent=childTraceparent(traceId);
     const response = await this.fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(childTraceparent(traceId)?{traceparent:childTraceparent(traceId)}:{}) },
+      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...(traceparent?{traceparent}:{}) },
       body: JSON.stringify({
         model: this.model,
         temperature,
