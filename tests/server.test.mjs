@@ -20,6 +20,11 @@ test("HTTP API authenticates agents and executes a registered memory skill", asy
   const unauthorized = await fetch(base + "/v1/skills");
   assert.equal(unauthorized.status, 401);
   const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+  const metrics = await fetch(base + "/v1/metrics", { headers });
+  assert.equal(metrics.status, 200);
+  const initialMetrics = await metrics.json();
+  assert.equal(initialMetrics.tasks.total, 0);
+  assert.equal(initialMetrics.storage, "ephemeral-memory");
   const agent = await fetch(base + "/v1/agents", { method:"POST", headers, body:JSON.stringify({ id:"memory-agent", role:"Memory worker", skills:["memory.write"] }) });
   assert.equal(agent.status, 201);
   const queued = await fetch(base + "/v1/tasks", { method:"POST", headers, body:JSON.stringify({ id:"write-1", skill:"memory.write", input:{ brand:"Eleanor Ridge", title:"Semantic memory", summary:"Persistent topic recall", embedding:[1,0], status:"draft" } }) });
@@ -28,6 +33,11 @@ test("HTTP API authenticates agents and executes a registered memory skill", asy
   assert.equal(run.status, 200);
   const result = await run.json();
   assert.equal(result.tasks[0].status, "completed");
+  const afterMetrics = await fetch(base + "/v1/metrics", { headers });
+  const metricsBody = await afterMetrics.json();
+  assert.equal(metricsBody.tasks.byStatus.completed, 1);
+  assert.equal(metricsBody.agents.total, 1);
+  assert.equal(metricsBody.activeRun, false);
   const invalid = await fetch(base + "/v1/memories", { method:"POST", headers, body:JSON.stringify({ brand:"Eleanor Ridge", title:"Unconfirmed video", embedding:[1,0], status:"published" }) });
   assert.equal(invalid.status, 400);
   const badTask = await fetch(base + "/v1/tasks", { method:"POST", headers, body:JSON.stringify({ skill:"memory.write", input:[] }) });
