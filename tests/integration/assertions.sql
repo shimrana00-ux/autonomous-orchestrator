@@ -26,6 +26,23 @@ begin
   end if;
 end $$;
 
+
+-- Durable worker liveness records are isolated by tenant and upserted by worker identity.
+insert into public.orchestration_worker_heartbeats(tenant_id,worker_id,status,skills,last_seen_at,metadata)
+values('eleanor-ridge','integration-worker-a','online','{integration.echo}',now(),'{"source":"integration"}')
+on conflict(tenant_id,worker_id) do update set status=excluded.status,last_seen_at=excluded.last_seen_at;
+update public.orchestration_worker_heartbeats set status='busy',current_task_id='integration-task-a',last_task_id='integration-task-b',last_task_outcome='completed'
+where tenant_id='eleanor-ridge' and worker_id='integration-worker-a';
+do $worker_heartbeat_test$
+begin
+ if not exists(select 1 from public.orchestration_worker_heartbeats where tenant_id='eleanor-ridge' and worker_id='integration-worker-a' and status='busy' and current_task_id='integration-task-a' and last_task_outcome='completed') then
+  raise exception 'worker heartbeat upsert did not persist runtime state';
+ end if;
+ if exists(select 1 from public.orchestration_worker_heartbeats where tenant_id='tenant-b' and worker_id='integration-worker-a') then
+  raise exception 'worker heartbeat leaked across tenants';
+ end if;
+end $worker_heartbeat_test$;
+
 -- Different tenants may reuse identifiers and idempotency keys safely.
 insert into public.orchestration_agents(id,tenant_id,role,skills,status)
 values('integration-worker-a','tenant-b','test','{integration.echo}','active');
