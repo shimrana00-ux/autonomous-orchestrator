@@ -109,11 +109,11 @@ export class AgentOrchestrator {
     this.#agents.set(id, { id, role, skills: new Set(skills), active: false });
     this.#event("agent.registered", { id, role, skills });
   }
-  enqueue({ id = randomUUID(), skill, input = {}, dependsOn = [], priority = 0 }) {
+  enqueue({ id = randomUUID(), skill, input = {}, dependsOn = [], priority = 0, traceId = null }) {
     if (!skill || !this.registry.get(skill)) throw new Error(`Unknown skill: ${skill}`);
     if (this.#tasks.has(id)) throw new Error(`Duplicate task id: ${id}`);
     if (!Array.isArray(dependsOn) || dependsOn.includes(id)) throw new Error("Invalid task dependencies.");
-    const task = { id, skill, input, dependsOn, priority: Number(priority) || 0, status: "queued", attempts: 0, result: null, error: null, createdAt: new Date().toISOString() };
+    const task = { id, skill, input, dependsOn, priority: Number(priority) || 0, traceId, status: "queued", attempts: 0, result: null, error: null, createdAt: new Date().toISOString() };
     this.#tasks.set(id, task);
     this.#event("task.queued", { id, skill, dependsOn });
     return structuredClone(task);
@@ -201,18 +201,18 @@ export class AgentOrchestrator {
         const agent = [...this.#agents.values()].find(a => !a.active && a.skills.has(task.skill));
         if (!agent) continue;
         agent.active = true; active++; task.status = "running"; task.attempts++;
-        this.#event("task.started", { id: task.id, agentId: agent.id, attempt: task.attempts });
+        this.#event("task.started", { id: task.id, traceId:task.traceId, agentId: agent.id, attempt: task.attempts });
         launches.push((async () => {
           try {
             await this.#notifyStateChange();
             const skill = this.registry.get(task.skill);
             task.result = await skill.handler(structuredClone(task.input), { taskId: task.id, agent: { id: agent.id, role: agent.role } });
             task.status = "completed"; task.error = null;
-            this.#event("task.completed", { id: task.id, agentId: agent.id });
+            this.#event("task.completed", { id: task.id, traceId:task.traceId, agentId: agent.id });
           } catch (error) {
             task.error = error instanceof Error ? error.message : String(error);
             task.status = task.attempts < this.maxAttempts ? "queued" : "failed";
-            this.#event("task.failed", { id: task.id, agentId: agent.id, attempt: task.attempts, error: task.error, willRetry: task.status === "queued" });
+            this.#event("task.failed", { id: task.id, traceId:task.traceId, agentId: agent.id, attempt: task.attempts, error: task.error, willRetry: task.status === "queued" });
           } finally { agent.active = false; active--; }
           await this.#notifyStateChange();
           results.push(structuredClone(task));
