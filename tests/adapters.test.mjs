@@ -48,3 +48,13 @@ test("normalized queue adapter claims and settles work with fencing lease tokens
  assert.equal(JSON.parse(calls[3].options.body).p_tenant_id,"tenant-a");
  assert.equal(JSON.parse(calls[3].options.body).p_lease_token,"lease-uuid");
 });
+
+test("queue adapter persists and lists audit events within one tenant",async()=>{
+ const calls=[];
+ const adapter=new SupabaseQueueAdapter({url:"https://example.supabase.co",serviceKey:"service-secret",fetchImpl:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify([{id:"audit-1"}]),{status:200});}});
+ await adapter.recordAudit({tenantId:"tenant-a",action:"scope.denied",method:"POST",path:"/v1/tasks"});
+ await adapter.listAuditEvents({tenantId:"tenant-a",limit:25});
+ assert.match(calls[0].url,/security_audit_events/);
+ assert.equal(JSON.parse(calls[0].options.body).tenant_id,"tenant-a");
+ assert.match(calls[1].url,/tenant_id=eq\.tenant-a/);
+});
