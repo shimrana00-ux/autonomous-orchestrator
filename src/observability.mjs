@@ -57,6 +57,7 @@ export class Observability {
   #samples=[];
   #routes=new Map();
   #totals={requests:0,errors:0,serverErrors:0,aborted:0};
+  #aggregate={requests:0,errors:0,serverErrors:0,totalDurationMs:0,buckets:Object.fromEntries(LATENCY_BUCKETS.map(bucket=>[bucket,0]))};
   constructor({now=()=>Date.now(),sloTarget=0.999,latencyTargetMs=1000,windowMs=SLO_WINDOW_MS}={}) {
     if(!Number.isFinite(sloTarget)||sloTarget<=0||sloTarget>=1)throw new RangeError("SLO availability target must be greater than 0 and less than 1.");
     if(!Number.isFinite(latencyTargetMs)||latencyTargetMs<=0||!Number.isFinite(windowMs)||windowMs<1000)throw new RangeError("SLO latency target and window must be positive.");
@@ -69,6 +70,7 @@ export class Observability {
     this.#samples.push(sample);
     if(this.#samples.length>MAX_SAMPLES)this.#samples.splice(0,this.#samples.length-MAX_SAMPLES);
     this.#totals.requests++;if(code>=400)this.#totals.errors++;if(code>=500)this.#totals.serverErrors++;if(aborted)this.#totals.aborted++;
+    this.#aggregate.requests++;if(code>=400)this.#aggregate.errors++;if(code>=500)this.#aggregate.serverErrors++;this.#aggregate.totalDurationMs+=latency;for(const bucket of LATENCY_BUCKETS)if(latency<=bucket)this.#aggregate.buckets[bucket]++;
     const key=safeMethod+" "+safeRoute;
     let routeStats=this.#routes.get(key);
     if(!routeStats&&this.#routes.size<200){routeStats={requests:0,errors:0,serverErrors:0,totalDurationMs:0,buckets:Object.fromEntries(LATENCY_BUCKETS.map(bucket=>[bucket,0]))};this.#routes.set(key,routeStats);}
@@ -137,16 +139,16 @@ export class OtlpMetricsExporter {
       {key:"service.instance.id",value:{stringValue:this.instanceId}},
       {key:"deployment.environment.name",value:{stringValue:this.environment}}
     ]};
-    const metrics=[],routes=observability.metrics();
+    const metrics=[],routes=observability.metrics(),aggregate=observability.aggregateMetrics();
     const counter=(name,description,points)=>({name,description,unit:"{request}",sum:{dataPoints:points,aggregationTemporality:2,isMonotonic:true}});
-    const routePoints=field=>routes.map(item=>{
+    const routePoints=field=>[{attributes:[{key:"scope",value:{stringValue:"all"}}],startTimeUnixNano:start,timeUnixNano:now,asInt:String(aggregate[field]||0)},...routes.map(item=>{
       const [method,route]=item.route.split(" ",2);
       return {attributes:[{key:"http.request.method",value:{stringValue:method}},{key:"http.route",value:{stringValue:route}}],startTimeUnixNano:start,timeUnixNano:now,asInt:String(item[field]||0)};
     });
     metrics.push(counter("eleanor_http_requests","Total HTTP requests observed by this service instance.",routePoints("requests")));
     metrics.push(counter("eleanor_http_errors","HTTP responses with status 4xx or 5xx.",routePoints("errors")));
     metrics.push(counter("eleanor_http_server_errors","HTTP responses with status 5xx.",routePoints("serverErrors")));
-    const histogramPoints=routes.map(item=>{
+    const aggregateBuckets=[];let aggregatePrior=0;for(const bound of LATENCY_BUCKETS){const cumulative=aggregate.buckets[bound]||0;aggregateBuckets.push(String(Math.max(0,cumulative-aggregatePrior)));aggregatePrior=cumulative;}aggregateBuckets.push(String(Math.max(0,aggregate.requests-aggregatePrior)));\n    const histogramPoints=[{attributes:[{key:"scope",value:{stringValue:"all"}}],startTimeUnixNano:start,timeUnixNano:now,count:String(aggregate.requests),sum:aggregate.totalDurationMs,explicitBounds:LATENCY_BUCKETS,bucketCounts:aggregateBuckets},...routes.map(item=>{
       const [method,route]=item.route.split(" ",2);let prior=0;
       const bucketCounts=LATENCY_BUCKETS.map(bound=>{const cumulative=item.buckets[bound]||0;const count=Math.max(0,cumulative-prior);prior=cumulative;return String(count);});
       bucketCounts.push(String(Math.max(0,item.requests-prior)));
