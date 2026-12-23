@@ -186,7 +186,7 @@ const server = createServer(async (req, res) => {
       const leaseSeconds = Number.isInteger(input.leaseSeconds) ? Math.max(15,Math.min(900,input.leaseSeconds)) : 60;
       return send(res, 200, { task:await queueStore.claimTask({ workerId, leaseSeconds }) });
     }
-    const renewAction = url.pathname.match(/^\\/v1\\/queue\\/([^/]+)\\/renew$/);
+    const renewAction = url.pathname.match(/^\/v1\/queue\/([^/]+)\/renew$/);
     if (req.method === "POST" && renewAction) {
       if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });
       const input = await body(req);
@@ -197,7 +197,7 @@ const server = createServer(async (req, res) => {
       if (!task) return send(res, 409, { error:"Task lease is missing, expired, or owned by another worker." });
       return send(res, 200, { task });
     }
-    const taskAction = url.pathname.match(/^\\/v1\\/queue\\/([^/]+)\\/(complete|fail)$/);
+    const taskAction = url.pathname.match(/^\/v1\/queue\/([^/]+)\/(complete|fail)$/);
     if (req.method === "POST" && taskAction) {
       if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });
       const input = await body(req);
