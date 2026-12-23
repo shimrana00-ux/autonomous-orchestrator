@@ -129,6 +129,16 @@ export class SupabaseQueueAdapter {
   async failTask({taskId,workerId,leaseToken,error,tenantId=this.tenantId}){const rows=await this.#rpc("fail_orchestration_task_for_tenant",{p_tenant_id:tenantId,p_task_id:taskId,p_worker_id:workerId,p_lease_token:leaseToken,p_error:String(error).slice(0,2000)});return rows?.[0]??null;}
   async renewTask({taskId,workerId,leaseToken,leaseSeconds=60,tenantId=this.tenantId}){const rows=await this.#rpc("renew_orchestration_task_lease_for_tenant",{p_tenant_id:tenantId,p_task_id:taskId,p_worker_id:workerId,p_lease_token:leaseToken,p_lease_seconds:leaseSeconds});return rows?.[0]??null;}
   async listEvents({limit=200,tenantId=this.tenantId}={}){return this.#request(`orchestration_events?tenant_id=eq.${encodeURIComponent(tenantId)}&select=*&order=created_at.desc&limit=${Math.max(1,Math.min(1000,Number(limit)||200))}`);}
+
+  async heartbeatWorker({workerId,status="online",skills=[],currentTaskId=null,lastTaskId=null,lastTaskOutcome=null,startedAt=null,metadata={},tenantId=this.tenantId}) {
+    const row={tenant_id:tenantId,worker_id:workerId,status,skills,last_seen_at:new Date().toISOString(),current_task_id:currentTaskId,last_task_id:lastTaskId,last_task_outcome:lastTaskOutcome,metadata};
+    if(startedAt) row.started_at=startedAt;
+    const rows=await this.#request("orchestration_worker_heartbeats?on_conflict=tenant_id,worker_id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify(row)});
+    return rows?.[0]??null;
+  }
+  async listWorkerHeartbeats({tenantId=this.tenantId,limit=200}={}) {
+    return this.#request(`orchestration_worker_heartbeats?tenant_id=eq.${encodeURIComponent(tenantId)}&select=tenant_id,worker_id,status,skills,last_seen_at,started_at,current_task_id,last_task_id,last_task_outcome,metadata&order=last_seen_at.desc&limit=${Math.max(1,Math.min(500,Number(limit)||200))}`);
+  }
   async recordAudit(event){return this.#request("security_audit_events",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({tenant_id:event.tenantId??null,action:event.action,method:event.method||"UNKNOWN",path:event.path||"/",details:{requiredScope:event.requiredScope??null}})});}
   async listAuditEvents({limit=100,tenantId}={}){const tenantFilter=tenantId?`tenant_id=eq.${encodeURIComponent(tenantId)}`:"tenant_id=is.null";return this.#request(`security_audit_events?${tenantFilter}&select=id,tenant_id,action,method,path,details,created_at&order=created_at.desc&limit=${Math.max(1,Math.min(500,Number(limit)||100))}`);}
 }
