@@ -53,6 +53,9 @@ test("structured logger emits machine-readable fields without serializing reques
  assert.equal(lines[0].traceId,"trace-1");
  assert.equal(lines[0].durationMs,1200);
  assert.ok(lines[0].timestamp);
+ logger.error("provider error",{authorization:"Bearer private-token",error:"Bearer private-token sk-proj-abcdefghijklmnopqrstuvwxyz"});
+ assert.equal(lines[1].authorization,"[REDACTED]");
+ assert.doesNotMatch(lines[1].error,/private-token|sk-proj/);
 });
 
 test("alert dispatcher sends SLO alerts with cooldown and no-op when unconfigured",async()=>{
