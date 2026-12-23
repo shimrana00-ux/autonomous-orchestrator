@@ -77,14 +77,14 @@ node --input-type=module -e 'import fs from "node:fs";const d=JSON.parse(fs.read
 node --input-type=module > /tmp/er-otlp-fixture.json <<'NODE'
 const now=(BigInt(Date.now())*1000000n).toString();
 const start=(BigInt(Date.now()-1000)*1000000n).toString();
-const attributes=[{key:"http.request.method",value:{stringValue:"GET"}},{key:"http.route",value:{stringValue:"/ci/telemetry"}}];
+const attributes=[{key:"scope",value:{stringValue:"all"}},{key:"http.request.method",value:{stringValue:"GET"}},{key:"http.route",value:{stringValue:"/ci/telemetry"}}];
 const point={attributes,startTimeUnixNano:start,timeUnixNano:now,asInt:"7"};
 process.stdout.write(JSON.stringify({resourceMetrics:[{resource:{attributes:[{key:"service.name",value:{stringValue:"eleanor-ridge-super-intelligence"}},{key:"service.instance.id",value:{stringValue:"ci-telemetry"}},{key:"deployment.environment.name",value:{stringValue:"ci"}}]},scopeMetrics:[{scope:{name:"ci"},metrics:[{name:"eleanor_http_requests",description:"CI telemetry pipeline verification",unit:"{request}",sum:{dataPoints:[point],aggregationTemporality:2,isMonotonic:true}}]}]}]}));
 NODE
 curl --silent --show-error --fail -H "content-type: application/json" --data-binary @/tmp/er-otlp-fixture.json http://127.0.0.1:4318/v1/metrics >/dev/null
 
 query_metric(){
-  curl --silent --fail --get --data-urlencode 'query=eleanor_http_requests_total{service_instance_id="ci-telemetry"}' http://127.0.0.1:9090/api/v1/query
+  curl --silent --fail --get --data-urlencode 'query=eleanor_http_requests_total{service_instance_id="ci-telemetry",scope="all"}' http://127.0.0.1:9090/api/v1/query
 }
 ready=0
 for _ in $(seq 1 30); do
