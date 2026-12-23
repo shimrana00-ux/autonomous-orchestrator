@@ -71,3 +71,23 @@ test("worker marks an unavailable skill as failed instead of executing arbitrary
   assert.equal(result.outcome, "unsupported-skill");
   assert.match(failure.error, /does not have registered skill/);
 });
+
+test("worker publishes busy and online heartbeats with the latest task outcome",async()=>{
+ const beats=[];
+ const queue={
+  claimTask:async()=>({id:"task-heartbeat",skill:"test.echo",input:{},lease_token:"lease-hb"}),
+  heartbeatWorker:async input=>{beats.push(input);return input;},
+  completeTask:async()=>({status:"completed"}),
+  renewTask:async()=>({id:"task-heartbeat"})
+ };
+ const worker=new WorkerRuntime({queue,registry:registry(async()=>({ok:true})),workerId:"worker-heartbeat",tenantId:"tenant-hb"});
+ await worker.register();
+ const result=await worker.runOnce();
+ assert.equal(result.outcome,"completed");
+ assert.deepEqual(beats.map(beat=>beat.status),["online","busy","online"]);
+ assert.equal(beats[1].currentTaskId,"task-heartbeat");
+ assert.equal(beats[2].currentTaskId,null);
+ assert.equal(beats[2].lastTaskId,"task-heartbeat");
+ assert.equal(beats[2].lastTaskOutcome,"completed");
+ assert.equal(beats[2].tenantId,"tenant-hb");
+});
