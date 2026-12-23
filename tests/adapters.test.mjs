@@ -85,3 +85,18 @@ test("queue failure settlement sends the classified failure type to durable retr
  assert.equal(body.p_failure_class,"circuit_open");
  assert.equal(body.p_tenant_id,"tenant-a");
 });
+
+test("dead-letter adapter scopes listing and replay to tenant and sends operator attribution",async()=>{
+ const calls=[];
+ const adapter=new SupabaseQueueAdapter({url:"https://example.supabase.co",serviceKey:"secret",fetchImpl:async(url,options={})=>{calls.push({url,options});return Response.json([{id:71,task_id:"failed-1",status:"queued"}]);}});
+ const letters=await adapter.listDeadLetters({tenantId:"tenant-a",limit:25,offset:50,skill:"memory.search",failureClass:"execution"});
+ assert.equal(letters[0].id,71);
+ assert.match(calls[0].url,/tenant_id=eq\.tenant-a/);
+ assert.match(calls[0].url,/skill=eq\.memory.search/);
+ assert.match(calls[0].url,/failure_class=eq\.execution/);
+ assert.match(calls[0].url,/offset=50/);
+ const replay=await adapter.replayDeadLetter({id:"71",requestedBy:"operator-7",tenantId:"tenant-a"});
+ assert.equal(replay.status,"queued");
+ assert.match(calls[1].url,/rpc\/replay_orchestration_dead_letter_for_tenant/);
+ assert.deepEqual(JSON.parse(calls[1].options.body),{p_tenant_id:"tenant-a",p_dead_letter_id:71,p_requested_by:"operator-7"});
+});
