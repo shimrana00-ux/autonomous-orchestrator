@@ -39,7 +39,7 @@ test("normalized queue adapter claims and settles work with fencing lease tokens
  await adapter.completeTask({taskId:"job-1",workerId:"worker-a",leaseToken:"lease-uuid",result:{ok:true}});
  await adapter.failTask({taskId:"job-1",workerId:"worker-a",leaseToken:"lease-uuid",error:"retry"});
  await adapter.renewTask({taskId:"job-1",workerId:"worker-a",leaseToken:"lease-uuid",leaseSeconds:90});
- assert.match(calls[0].url,/rpc\\/claim_orchestration_task/);
+ assert.match(calls[0].url,/rpc\/claim_orchestration_task/);
  assert.equal(JSON.parse(calls[1].options.body).p_lease_token,"lease-uuid");
  assert.equal(JSON.parse(calls[2].options.body).p_lease_token,"lease-uuid");
  assert.equal(JSON.parse(calls[3].options.body).p_lease_token,"lease-uuid");
