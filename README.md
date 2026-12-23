@@ -1,7 +1,59 @@
-# Autonomous Orchestrator
+# Eleanor Ridge Super Intelligence
 
-Multi-agent coordination framework by Shimran Alam. Skill registry, hierarchical memory (episodic, semantic, working), specialized agent workers, and a coordinator with dependency-aware task scheduling.
+A modular, testable foundation for persistent multi-agent orchestration and semantic memory.
 
-MIT License.
+## Current capabilities
 
-**Play:** https://shimrana00-ux.github.io/autonomous-orchestrator/
+- Capability-aware agent assignment (workers only receive skills they explicitly support).
+- Dependency-aware task scheduling with bounded concurrency.
+- Retry limits and terminal failure propagation.
+- Deadlock protection: unresolved dependencies and unstaffed skills become blocked instead of spinning forever.
+- Semantic vector similarity and configurable deduplication decisions.
+- Brand-isolated memory search.
+- Supabase PostgreSQL + pgvector persistence adapter.
+- OpenAI-compatible embedding adapter.
+- HTTP API for health checks, memory writes, and semantic search.
+- Automated Node.js tests and GitHub Actions CI.
+
+## Quick start
+
+Requires Node.js 20+.
+
+```bash
+npm install
+npm run check
+npm test
+```
+
+For local in-memory health checks:
+
+```bash
+npm start
+curl http://localhost:8787/health
+```
+
+Configure the service before production use:
+
+- `SUPER_INTELLIGENCE_API_KEY`: required in production.
+- `OPENAI_API_KEY`: enables query and write embeddings.
+- `EMBEDDING_MODEL`: defaults to `text-embedding-3-small`.
+- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: enables persistent pgvector storage.
+- `PORT`: defaults to 8787.
+
+Apply `migrations/001_pgvector.sql` to a Supabase project before enabling persistent storage. The migration currently uses 1,536-dimensional embeddings; use a matching embedding model/output dimension.
+
+## API
+
+- `GET /health` — service status and active storage mode.
+- `POST /v1/memories` — upsert a memory with an embedding or configured embedding provider.
+- `POST /v1/memories/search` — semantic search by query and brand.
+
+Authenticated endpoints require `Authorization: Bearer <SUPER_INTELLIGENCE_API_KEY>`. In-memory mode is for local development and loses records on restart. Production should use Supabase and keep the service-role key server-side only.
+
+## Important boundaries
+
+This repository provides an execution foundation, not a self-modifying unrestricted agent. Skills are explicitly registered code; the coordinator does not execute arbitrary model-generated code. Provider credentials, database provisioning, deployment, and external model connections must be configured separately.
+
+## License
+
+MIT.
