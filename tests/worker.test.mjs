@@ -197,3 +197,16 @@ test("multiple skills can share one provider-level circuit identity", async () =
   await worker.runOnce();
   assert.equal(circuitKey,"openai");
 });
+
+test("worker preserves durable trace context for skill handlers and outcomes",async()=>{
+ let handlerContext;
+ const queue={
+  claimTask:async()=>({id:"trace-worker-task",skill:"test.echo",input:{},lease_token:"trace-lease",trace_id:"abcdef0123456789abcdef0123456789"}),
+  completeTask:async()=>({status:"completed"})
+ };
+ const worker=new WorkerRuntime({queue,registry:registry(async(input,context)=>{handlerContext=context;return {ok:true};}),workerId:"worker-trace",logger:{info(){},warn(){},error(){}}});
+ const result=await worker.runOnce();
+ assert.equal(handlerContext.traceId,"abcdef0123456789abcdef0123456789");
+ assert.equal(handlerContext.taskId,"trace-worker-task");
+ assert.equal(result.traceId,handlerContext.traceId);
+});
