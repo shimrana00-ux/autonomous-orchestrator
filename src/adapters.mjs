@@ -13,7 +13,7 @@ export class OpenAICompatibleEmbeddings {
       const body=await response.json();const vector=body.data?.[0]?.embedding;
       if(!Array.isArray(vector)||!vector.length)throw new Error("Embedding provider returned no vector.");
       span?.end({statusCode:1,attributes:{"http.response.status_code":response.status}});return vector;
-    } catch(error) { span?.end({statusCode:2,statusMessage:error.message,attributes:{"error.type":"provider_error"}});throw error; }
+    } catch(error) { span?.end({statusCode:2,statusMessage:"Provider request failed",attributes:{"error.type":"provider_error"}});throw error; }
   }
 }
 export class SupabaseMemoryAdapter {
@@ -53,7 +53,7 @@ export class OpenAICompatibleChat {
       if(typeof text!=="string"||!text.trim())throw new Error("Chat provider returned an empty completion.");
       span?.end({statusCode:1,attributes:{"http.response.status_code":response.status,"gen_ai.usage.input_tokens":body.usage?.prompt_tokens??0,"gen_ai.usage.output_tokens":body.usage?.completion_tokens??0}});
       return {text,model:body.model||this.model,usage:body.usage??null};
-    } catch(error) { span?.end({statusCode:2,statusMessage:error.message,attributes:{"error.type":"provider_error"}});throw error; }
+    } catch(error) { span?.end({statusCode:2,statusMessage:"Provider request failed",attributes:{"error.type":"provider_error"}});throw error; }
   }
 }
 export class SupabaseOrchestrationAdapter {
