@@ -1,13 +1,13 @@
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { AgentOrchestrator, InMemoryMemoryStore, SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
-import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter } from "./adapters.mjs";
+import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseOrchestrationAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 
 const port = Number(process.env.PORT || 8787);
 const apiKey = process.env.SUPER_INTELLIGENCE_API_KEY;
 const useSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 const store = useSupabase ? new SupabaseMemoryAdapter() : new InMemoryMemoryStore();
-const orchestrationStore = useSupabase ? new SupabaseOrchestrationAdapter() : null;
+const orchestrationStore = useSupabase ? new SupabaseOrchestrationAdapter() : null;\nconst queueStore = useSupabase ? new SupabaseQueueAdapter() : null;
 const embeddings = process.env.OPENAI_API_KEY ? new OpenAICompatibleEmbeddings() : null;
 const chat = process.env.OPENAI_API_KEY ? new OpenAICompatibleChat() : null;
 
@@ -124,7 +124,7 @@ const server = createServer(async (req, res) => {
     return send(res, 200, {
       ok: true, service: "Eleanor Ridge Super Intelligence",
       storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
-      orchestrationStorage: orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory",
+      orchestrationStorage: queueStore ? "supabase-normalized-lease-queue" : (orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory"),
       embeddings: Boolean(embeddings), reasoning: Boolean(chat),
       registeredSkills: registry.list().map(skill => skill.name)
     });
@@ -163,7 +163,7 @@ const server = createServer(async (req, res) => {
       await persistOrchestration();
       return send(res, 201, { agents: orchestrator.agents() });
     }
-    if (req.method === "GET" && url.pathname === "/v1/agents") return send(res, 200, { agents: orchestrator.agents() });
+    if (req.method === "GET" && url.pathname === "/v1/agents") return send(res, 200, { agents: queueStore ? await queueStore.listAgents() : orchestrator.agents() });
     if (req.method === "POST" && url.pathname === "/v1/tasks") {
       const input = await body(req);
       validateTaskInput(input);
@@ -171,14 +171,14 @@ const server = createServer(async (req, res) => {
       await persistOrchestration();
       return send(res, 202, { task });
     }
-    if (req.method === "GET" && url.pathname === "/v1/tasks") return send(res, 200, { tasks: orchestrator.tasks() });
-    if (req.method === "POST" && url.pathname === "/v1/tasks/run") {
+    if (req.method === "GET" && url.pathname === "/v1/tasks") return send(res, 200, { tasks: queueStore ? await queueStore.listTasks() : orchestrator.tasks() });
+    if (req.method === "POST" && url.pathname === "/v1/queue/claim") {\n      if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });\n      const input = await body(req);\n      const workerId = requiredText(input.workerId, "workerId", 120);\n      const leaseSeconds = Number.isInteger(input.leaseSeconds) ? Math.max(15,Math.min(900,input.leaseSeconds)) : 60;\n      return send(res, 200, { task:await queueStore.claimTask({ workerId, leaseSeconds }) });\n    }\n    const taskAction = url.pathname.match(/^\\/v1\\/queue\\/([^/]+)\\/(complete|fail)$/);\n    if (req.method === "POST" && taskAction) {\n      if (!queueStore) return send(res, 503, { error:"Configure Supabase for the durable worker queue." });\n      const input = await body(req);\n      const workerId = requiredText(input.workerId, "workerId", 120);\n      const taskId = decodeURIComponent(taskAction[1]);\n      const task = taskAction[2] === "complete"\n        ? await queueStore.completeTask({ taskId, workerId, result:input.result })\n        : await queueStore.failTask({ taskId, workerId, error:requiredText(input.error, "error", 2000) });\n      if (!task) return send(res, 409, { error:"Task lease is missing, expired, or owned by another worker." });\n      return send(res, 200, { task });\n    }\n    if (req.method === "POST" && url.pathname === "/v1/tasks/run") {\n      if (queueStore) return send(res, 409, { error:"Durable mode uses worker lease claims; use POST /v1/queue/claim." });
       if (activeRun) return send(res, 409, { error: "A task batch is already running." });
       activeRun = orchestrator.run();
       try { const result = await activeRun; await persistOrchestration(); return send(res, 200, result); }
       finally { activeRun = null; }
     }
-    if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: orchestrator.events(200) });
+    if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: queueStore ? await queueStore.listEvents({limit:200}) : orchestrator.events(200) });
     if (req.method === "GET" && url.pathname === "/v1/metrics") {
       const tasks = orchestrator.tasks();
       const taskCounts = Object.fromEntries(["queued", "running", "completed", "failed", "blocked"].map(status => [status, tasks.filter(task => task.status === status).length]));
