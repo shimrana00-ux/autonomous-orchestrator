@@ -24,9 +24,12 @@ export async function verifyProduction({baseUrl,token,fetchImpl=fetch}){
   const metrics=await get("/v1/metrics",true);
   assert(metrics.storage==="supabase-pgvector"&&metrics.orchestrationStorage==="supabase-normalized-lease-queue","Authenticated metrics report an unexpected storage mode.");
   assert(metrics.tasks&&typeof metrics.tasks.total==="number"&&metrics.agents&&typeof metrics.agents.total==="number","Authenticated metrics response is incomplete.");
+  const workers=await get("/v1/ops/workers",true);
+  assert(workers.summary&&typeof workers.summary.total==="number"&&typeof workers.summary.stale==="number","Authenticated worker operations response is incomplete.");
+  assert(workers.summary.total>0&&workers.summary.online+workers.summary.busy>0&&workers.summary.stale===0,"No healthy registered production worker is reporting heartbeats.");
   const audit=await get("/v1/security/audit",true);
   assert(Array.isArray(audit.events),"Authenticated security audit response is incomplete.");
-  return {health:"passed",metrics:"passed",audit:"passed"};
+  return {health:"passed",metrics:"passed",workers:"passed",audit:"passed"};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
