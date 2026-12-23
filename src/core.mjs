@@ -67,7 +67,7 @@ export class InMemoryMemoryStore {
   }
   async list({ brand, limit = 100 } = {}) {
     return [...this.#records.values()].filter(r => !brand || r.brand === brand)
-      .slice(-Math.max(1, Math.min(500, Number(limit) || 100))).map(structuredClone);
+      .slice(-Math.max(1, Math.min(500, Number(limit) || 100))).map(value => structuredClone(value));
   }
 }
 
@@ -108,7 +108,7 @@ export class AgentOrchestrator {
   }
   #event(type, data) { this.#events.push({ id: randomUUID(), type, data, at: new Date().toISOString() }); }
   events(limit = 100) { return structuredClone(this.#events.slice(-Math.max(1, Math.min(1000, limit)))); }
-  tasks() { return [...this.#tasks.values()].map(structuredClone); }
+  tasks() { return [...this.#tasks.values()].map(value => structuredClone(value)); }
   agents() { return [...this.#agents.values()].map(a => ({ id: a.id, role: a.role, skills: [...a.skills], active: a.active })); }
   #dependencyState(task) {
     const deps = task.dependsOn.map(id => this.#tasks.get(id));
