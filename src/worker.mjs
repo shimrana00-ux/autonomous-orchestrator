@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export class WorkerRuntime {
-  constructor({ queue, registry, workerId = `worker-${randomUUID()}`, tenantId = process.env.TENANT_ID || "eleanor-ridge", leaseSeconds = 60, pollIntervalMs = 1500, logger = console, clock = () => Date.now() }) {
+  constructor({ queue, registry, workerId = `worker-${randomUUID()}`, tenantId = process.env.TENANT_ID || "eleanor-ridge", leaseSeconds = 60, pollIntervalMs = 1500, heartbeatIntervalMs = 15000, logger = console, clock = () => Date.now() }) {
     if (!queue || !registry) throw new Error("queue and registry are required.");
     this.queue = queue;
     this.registry = registry;
@@ -11,17 +11,36 @@ export class WorkerRuntime {
     this.tenantId = tenantId;
     this.leaseSeconds = Math.max(15, Math.min(900, leaseSeconds));
     this.pollIntervalMs = Math.max(100, pollIntervalMs);
+    this.heartbeatIntervalMs = Math.max(5000, heartbeatIntervalMs);
     this.logger = logger;
     this.clock = clock;
     this.stopping = false;
     this.running = false;
     this.currentTask = null;
+    this.startedAt = new Date(this.clock()).toISOString();
+    this.lastTaskId = null;
+    this.lastTaskOutcome = null;
+    this.heartbeatTimer = null;
+    this.heartbeatBusy = false;
   }
 
   async register() {
     const skills = this.registry.list().map(skill => skill.name);
     if (!skills.length) throw new Error("A worker must register at least one executable skill.");
-    return this.queue.registerAgent({ id: this.workerId, role: "autonomous-worker", skills, tenantId:this.tenantId });
+    const registered = await this.queue.registerAgent({ id: this.workerId, role: "autonomous-worker", skills, tenantId:this.tenantId });
+    await this.heartbeat("online");
+    return registered;
+  }
+
+  async heartbeat(status = this.stopping ? "draining" : (this.currentTask ? "busy" : "online")) {
+    if (typeof this.queue.heartbeatWorker !== "function" || this.heartbeatBusy) return null;
+    this.heartbeatBusy = true;
+    try {
+      return await this.queue.heartbeatWorker({ workerId:this.workerId, tenantId:this.tenantId, status, skills:this.registry.list().map(skill=>skill.name), currentTaskId:this.currentTask?.id ?? null, lastTaskId:this.lastTaskId, lastTaskOutcome:this.lastTaskOutcome, startedAt:this.startedAt, metadata:{runtime:"worker-runtime"} });
+    } catch (error) {
+      this.logger.error?.("Worker heartbeat failed", { workerId:this.workerId, error:error.message });
+      return null;
+    } finally { this.heartbeatBusy = false; }
   }
 
   async runOnce() {
@@ -30,6 +49,7 @@ export class WorkerRuntime {
     const leaseToken = task.lease_token;
     if (!leaseToken) throw new Error("Claimed task did not include a lease token.");
     this.currentTask = { id: task.id, leaseToken };
+    await this.heartbeat("busy");
     const skill = this.registry.get(task.skill);
     if (!skill) {
       const settled = await this.queue.failTask({
@@ -37,6 +57,9 @@ export class WorkerRuntime {
         error: `Worker does not have registered skill: ${task.skill}`
       });
       this.currentTask = null;
+      this.lastTaskId = task.id;
+      this.lastTaskOutcome = "unsupported-skill";
+      await this.heartbeat("online");
       return { claimed: true, settled: Boolean(settled), taskId: task.id, outcome: "unsupported-skill" };
     }
 
@@ -78,6 +101,9 @@ export class WorkerRuntime {
     } finally {
       clearInterval(heartbeatTimer);
       this.currentTask = null;
+      this.lastTaskId = task.id;
+      this.lastTaskOutcome = leaseLost ? "lease-lost" : (this.lastTaskOutcome === "failed" ? "failed" : "completed");
+      await this.heartbeat(this.stopping ? "draining" : "online");
     }
   }
 
@@ -87,6 +113,8 @@ export class WorkerRuntime {
     this.running = true;
     try {
       await this.register();
+      this.heartbeatTimer = setInterval(() => { void this.heartbeat(); }, this.heartbeatIntervalMs);
+      this.heartbeatTimer.unref?.();
       this.logger.info?.("Worker registered", { workerId: this.workerId, skills: this.registry.list().map(s => s.name) });
       while (!this.stopping) {
         try {
@@ -99,11 +127,15 @@ export class WorkerRuntime {
         }
       }
     } finally {
+      if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
       this.running = false;
+      await this.heartbeat("draining");
     }
   }
 
   stop() {
     this.stopping = true;
+    void this.heartbeat("draining");
   }
 }
