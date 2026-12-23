@@ -64,3 +64,38 @@ export class OpenAICompatibleChat {
     return { text, model: body.model || this.model, usage: body.usage ?? null };
   }
 }
+
+
+export class SupabaseOrchestrationAdapter {
+  constructor({ url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY, fetchImpl = fetch } = {}) {
+    if (!url || !serviceKey) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
+    this.url = url.replace(/\/$/, "");
+    this.key = serviceKey;
+    this.fetch = fetchImpl;
+  }
+  async #request(path, options = {}) {
+    const response = await this.fetch(`${this.url}/rest/v1/${path}`, {
+      ...options,
+      headers: {
+        apikey: this.key,
+        Authorization: `Bearer ${this.key}`,
+        "Content-Type": "application/json",
+        ...(options.headers || {})
+      }
+    });
+    if (!response.ok) throw new Error(`Supabase orchestration storage returned ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    return response.status === 204 ? null : response.json();
+  }
+  async load() {
+    const rows = await this.#request("orchestration_state?id=eq.primary&select=state");
+    return rows?.[0]?.state ?? null;
+  }
+  async save(state) {
+    const rows = await this.#request("orchestration_state?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+      body: JSON.stringify({ id: "primary", state, updated_at: new Date().toISOString() })
+    });
+    return rows?.[0] ?? null;
+  }
+}
