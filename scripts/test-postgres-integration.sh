@@ -137,7 +137,7 @@ echo "Distributed circuit breaker integration passed: shared failure threshold, 
 
 "${PSQL[@]}" <<'SQL'
 insert into public.orchestration_tasks(id,tenant_id,skill,input,priority,max_attempts,idempotency_key)
-values('integration-circuit-defer','eleanor-ridge','integration.provider','{"case":"breaker-defer"}',2000,2,'integration-circuit-defer-key')
+values('integration-circuit-defer','eleanor-ridge','integration.echo','{"case":"breaker-defer"}',2000,2,'integration-circuit-defer-key')
 on conflict(tenant_id,id) do nothing;
 do $circuit_defer_test$
 declare claimed public.orchestration_tasks; deferred public.orchestration_tasks;
