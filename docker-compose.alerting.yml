@@ -1,0 +1,9 @@
+services:
+  alertmanager:
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager-notifications.yml"
+      - "--storage.path=/alertmanager"
+      - "--data.retention=120h"
+    volumes:
+      - ./observability/alertmanager-notifications.yml:/etc/alertmanager/alertmanager-notifications.yml:ro
+      - ${ALERTMANAGER_WEBHOOK_URL_FILE:?Set ALERTMANAGER_WEBHOOK_URL_FILE to a file containing an HTTPS webhook URL}:/run/secrets/alertmanager_webhook_url:ro
