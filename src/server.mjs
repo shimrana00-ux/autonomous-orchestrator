@@ -120,7 +120,7 @@ function validateTaskInput(input) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try { await ready; } catch (error) { return send(res, 503, { error: "Persistent orchestration state could not be loaded.", detail: error.message }); }
-  try { await ready; } catch (error) { return send(res, 503, { error: "Persistent orchestration state could not be loaded.", detail: error.message }); }\n  if (req.method === "GET" && url.pathname === "/health") {
+  if (req.method === "GET" && url.pathname === "/health") {
     return send(res, 200, {
       ok: true, service: "Eleanor Ridge Super Intelligence",
       storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
