@@ -3,12 +3,15 @@ import { SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 import { WorkerRuntime } from "./worker.mjs";
 import { buildWorkerPool } from "./worker-pool.mjs";
-import { OtlpMetricsExporter, OtlpTraceExporter, WorkerFleetObservability } from "./observability.mjs";
+import { OtlpLogsExporter, OtlpMetricsExporter, OtlpTraceExporter, WorkerFleetObservability, createStructuredLogger } from "./observability.mjs";
 
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required to run a durable worker.");
 }
 const tenantId = process.env.TENANT_ID || "eleanor-ridge";
+const logExporter = new OtlpLogsExporter({serviceName:"eleanor-ridge-worker"});
+logExporter.start();
+const logger = createStructuredLogger({service:"eleanor-ridge-worker",exporter:logExporter});
 const traceExporter = new OtlpTraceExporter({serviceName:"eleanor-ridge-worker"});
 traceExporter.start();
 const queue = new SupabaseQueueAdapter({tenantId});
@@ -82,7 +85,7 @@ const refreshQueueHealth = async () => {
     },0);
     workerTelemetry.recordQueueSnapshot({queued:queued.length,oldestQueuedAgeSeconds:oldest/1000});
   } catch (error) {
-    process.stderr.write(JSON.stringify({level:"warn",service:"eleanor-ridge-worker",message:"Queue health snapshot failed",error:String(error?.message||error).slice(0,240)})+"\\n");
+    logger.warn("Queue health snapshot failed",{error:String(error?.message||error).slice(0,240)});
   }
 };
 await refreshQueueHealth();
@@ -108,9 +111,9 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
     clearInterval(queueHealthTimer);
     for (const worker of workers) worker.stop();
-    process.stdout.write(`Received ${signal}; ${workers.length} worker slots are draining.\\n`);
+    logger.info("Worker shutdown requested",{signal,workerSlots:workers.length});
   });
 }
-process.stdout.write(`Starting ${workers.length} worker slot(s) for tenant ${tenantId}.\\n`);
+logger.info("Worker fleet starting",{workerSlots:workers.length,tenantId});
 try { await Promise.all(workers.map(worker => worker.start())); }
-finally { clearInterval(queueHealthTimer); await Promise.all([telemetryExporter.shutdown(workerTelemetry),traceExporter.shutdown()]); }
+finally { clearInterval(queueHealthTimer); await Promise.all([telemetryExporter.shutdown(workerTelemetry),traceExporter.shutdown(),logExporter.shutdown()]); }
