@@ -38,7 +38,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(eleanor_http_requests_total[5m]))",
+          "expr": "sum(rate(eleanor_http_requests_total{scope=\"all\"}[5m]))",
           "refId": "A"
         }
       ],
@@ -82,7 +82,7 @@
       },
       "targets": [
         {
-          "expr": "100 * sum(rate(eleanor_http_server_errors_total[5m])) / clamp_min(sum(rate(eleanor_http_requests_total[5m])), 1)",
+          "expr": "100 * sum(rate(eleanor_http_server_errors_total{scope=\"all\"}[5m])) / clamp_min(sum(rate(eleanor_http_requests_total{scope=\"all\"}[5m])), 1)",
           "refId": "A"
         }
       ],
@@ -242,7 +242,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (service_instance_id) (rate(eleanor_http_requests_total[5m]))",
+          "expr": "sum by (service_instance_id) (rate(eleanor_http_requests_total{scope=\"all\"}[5m]))",
           "legendFormat": "{{service_instance_id}}",
           "refId": "A"
         }
@@ -286,12 +286,12 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(eleanor_http_request_duration_ms_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(eleanor_http_request_duration_ms_bucket{scope=\"all\"}[5m])))",
           "legendFormat": "p95",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(eleanor_http_request_duration_ms_bucket[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(eleanor_http_request_duration_ms_bucket{scope=\"all\"}[5m])))",
           "legendFormat": "p50",
           "refId": "B"
         }
