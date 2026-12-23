@@ -13,7 +13,7 @@ export function traceContext(headers={}) {
   return {traceId,spanId:randomUUID().replaceAll("-","").slice(0,16),parentSpanId,requestId};
 }
 
-export function normalizeRoute(pathname) {
+export function childTraceparent(traceId){\n  if(typeof traceId!=="string"||! /^[0-9a-f]{32}$/i.test(traceId))return null;\n  return `00-${traceId.toLowerCase()}-${randomUUID().replaceAll("-","").slice(0,16)}-01`;\n}\n\nexport function normalizeRoute(pathname) {
   return String(pathname||"/").split("?")[0].split("/").map(part=>{
     if(!part)return part;
     if(/^\d+$/.test(part)||/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(part))return ":id";
@@ -40,7 +40,7 @@ export class Observability {
   #routes=new Map();
   #totals={requests:0,errors:0,serverErrors:0,aborted:0};
   constructor({now=()=>Date.now(),sloTarget=0.999,latencyTargetMs=1000,windowMs=SLO_WINDOW_MS}={}) {
-    this.now=now;this.sloTarget=sloTarget;this.latencyTargetMs=latencyTargetMs;this.windowMs=windowMs;
+    if(!Number.isFinite(sloTarget)||sloTarget<=0||sloTarget>=1)throw new RangeError("SLO availability target must be greater than 0 and less than 1.");\n    if(!Number.isFinite(latencyTargetMs)||latencyTargetMs<=0||!Number.isFinite(windowMs)||windowMs<1000)throw new RangeError("SLO latency target and window must be positive.");\n    this.now=now;this.sloTarget=sloTarget;this.latencyTargetMs=latencyTargetMs;this.windowMs=windowMs;
   }
   recordRequest({method="GET",route="/",status=500,durationMs=0,aborted=false,traceId=null}={}) {
     const now=this.now(),safeMethod=/^[A-Z]{1,12}$/.test(method)?method:"OTHER",safeRoute=normalizeRoute(route);
