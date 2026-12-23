@@ -7,10 +7,9 @@ export async function verifyProduction({baseUrl,token,fetchImpl=fetch}){
   const local=["localhost","127.0.0.1","::1"].includes(base.hostname);
   assert(base.protocol==="https:"||local&&base.protocol==="http:","Production API URL must use HTTPS (HTTP is allowed only for localhost tests).");
   assert(typeof token==="string"&&token.length>=24,"Production tenant API token must be at least 24 characters.");
-  base.pathname=base.pathname.replace(/\/$/,"");
-  base.search="";base.hash="";
+  const prefix=base.pathname.replace(/\/+$/,"");
   const get=async(path,authenticated=false)=>{
-    const response=await fetchImpl(new URL(base.pathname+path,base.origin),{
+    const response=await fetchImpl(new URL(prefix+path,base.origin),{
       method:"GET",
       headers:authenticated?{Authorization:`Bearer ${token}`,Accept:"application/json"}:{Accept:"application/json"},
       signal:AbortSignal.timeout(15000)
