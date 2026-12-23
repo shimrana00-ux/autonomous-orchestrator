@@ -15,7 +15,7 @@ The service reports its active mode at `GET /health` and `GET /v1/metrics`.
 - `supabase-pgvector`: semantic memory records persist after `migrations/001_pgvector.sql`.
 - `supabase-jsonb-snapshot`: agent registrations, tasks, and the bounded event log persist in `orchestration_state` after `migrations/002_orchestration_state.sql`. Interrupted running tasks are re-queued on restore when retry attempts remain. This is single-instance snapshot persistence, not a distributed scheduler or multi-writer queue.
 
-Do not treat a successful health check as proof that orchestration state is durable. Before production workloads depend on task recovery, implement and test persistent task/agent/event storage plus restart recovery.
+The current implementation restores a persisted snapshot at startup and saves task state transitions during execution. Unit and adapter tests cover snapshot recovery and the Supabase REST contract; a live Supabase migration and real-database restart test have not yet been run because no project credentials are configured here.
 
 ## Database and embeddings
 
@@ -26,7 +26,7 @@ Apply migrations `001_pgvector.sql` and `002_orchestration_state.sql` through a 
 ## Health and telemetry
 
 - `GET /health` is an unauthenticated liveness-style endpoint and reports configured adapters and skill names.
-- `GET /v1/metrics` is authenticated and reports current in-process agent/task counts, status totals, active execution, skills, and storage mode.
+- `GET /v1/metrics` is authenticated and reports current agent/task counts, status totals, active execution, skills, and both memory and orchestration storage modes.
 - `GET /v1/events` is authenticated and returns a bounded recent event history.
 
 These endpoints are not a substitute for external uptime monitoring, log retention, alerting, or durable metrics. Avoid exposing the authenticated routes directly to browsers or untrusted networks.
