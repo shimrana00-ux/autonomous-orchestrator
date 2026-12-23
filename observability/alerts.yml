@@ -12,7 +12,7 @@ groups:
           description: Prometheus cannot scrape the OpenTelemetry Collector metrics endpoint.
 
       - alert: EleanorRidgeHighServerErrorRate
-        expr: sum(rate(eleanor_http_server_errors_total[5m])) / clamp_min(sum(rate(eleanor_http_requests_total[5m])), 1) > 0.05
+        expr: sum(rate(eleanor_http_server_errors_total{scope="all"}[5m])) / clamp_min(sum(rate(eleanor_http_requests_total{scope="all"}[5m])), 1) > 0.05
         for: 5m
         labels:
           severity: warning
@@ -22,7 +22,7 @@ groups:
           description: More than five percent of observed API requests returned server errors over five minutes.
 
       - alert: EleanorRidgeAvailabilitySLOBreached
-        expr: sum(eleanor_slo_good_requests) / clamp_min(sum(eleanor_slo_sampled_requests), 1) < 0.999
+        expr: sum(eleanor_slo_sampled_requests) > 0 and sum(eleanor_slo_good_requests) / clamp_min(sum(eleanor_slo_sampled_requests), 1) < 0.999
         for: 5m
         labels:
           severity: warning
