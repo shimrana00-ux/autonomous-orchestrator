@@ -5,3 +5,5 @@ create table if not exists public.orchestration_state (
   updated_at timestamptz not null default now()
 );
 alter table public.orchestration_state enable row level security;
+revoke all on table public.orchestration_state from anon, authenticated;
+grant all on table public.orchestration_state to service_role;
