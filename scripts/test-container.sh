@@ -8,6 +8,8 @@ cleanup(){ docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker build --pull -t "$IMAGE" .
 docker run -d --name "$NAME" -p "127.0.0.1:$PORT:8787" -e NODE_ENV=production -e SUPER_INTELLIGENCE_API_KEY="$TOKEN" "$IMAGE" >/dev/null
+container_uid="$(docker exec "$NAME" id -u)"
+if [[ "$container_uid" == "0" ]]; then echo "Container must not run as root." >&2; exit 1; fi
 ready=0
 for _ in $(seq 1 40); do
   if curl --silent --fail "http://127.0.0.1:$PORT/health" >/tmp/er-container-health.json; then ready=1; break; fi
