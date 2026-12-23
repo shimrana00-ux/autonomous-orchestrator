@@ -220,16 +220,17 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/v1/events") return send(res, 200, { events: queueStore ? await queueStore.listEvents({limit:200}) : orchestrator.events(200) });
     if (req.method === "GET" && url.pathname === "/v1/metrics") {
-      const tasks = orchestrator.tasks();
+      const tasks = queueStore ? await queueStore.listTasks({limit:1000}) : orchestrator.tasks();
       const taskCounts = Object.fromEntries(["queued", "running", "completed", "failed", "blocked"].map(status => [status, tasks.filter(task => task.status === status).length]));
-      const agents = orchestrator.agents();
+      const agents = queueStore ? await queueStore.listAgents() : orchestrator.agents();
+      const activeAgents = queueStore ? new Set(tasks.filter(task => task.status === "running" && task.lease_owner).map(task => task.lease_owner)).size : agents.filter(agent => agent.active).length;
       return send(res, 200, {
         service: "Eleanor Ridge Super Intelligence",
         generatedAt: new Date().toISOString(),
         storage: useSupabase ? "supabase-pgvector" : "ephemeral-memory",
         orchestrationStorage: queueStore ? "supabase-normalized-lease-queue" : (orchestrationStore ? "supabase-jsonb-snapshot" : "ephemeral-memory"),
         activeRun: Boolean(activeRun),
-        agents: { total: agents.length, active: agents.filter(agent => agent.active).length },
+        agents: { total: agents.length, active: activeAgents },
         tasks: { total: tasks.length, byStatus: taskCounts },
         skills: { total: registry.list().length, names: registry.list().map(skill => skill.name) }
       });
