@@ -24,11 +24,13 @@ if [[ -z "$task_a" || -z "$task_b" || "$task_a" == "$task_b" ]]; then
   exit 1
 fi
 "${PSQL[@]}" -v task_a="$task_a" -v task_b="$task_b" <<'SQL'
-do $$
+select set_config('test.task_a', :'task_a', false);
+select set_config('test.task_b', :'task_b', false);
+do $
 declare a public.orchestration_tasks; b public.orchestration_tasks; settled public.orchestration_tasks;
 begin
-  select * into a from public.orchestration_tasks where id = :'task_a';
-  select * into b from public.orchestration_tasks where id = :'task_b';
+  select * into a from public.orchestration_tasks where id = current_setting('test.task_a');
+  select * into b from public.orchestration_tasks where id = current_setting('test.task_b');
   if a.status <> 'running' or b.status <> 'running' or a.lease_token is null or b.lease_token is null then
     raise exception 'claimed rows missing active leases';
   end if;
