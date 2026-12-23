@@ -67,6 +67,7 @@ export function createSecurity({ env = process.env, now = () => Date.now(), wind
 
 export function requiredScope(method,path) {
   if (path==="/v1/security/audit") return "audit:read";
+  if (path==="/v1/ops/workers") return "workers:read";
   if (path==="/v1/metrics") return "metrics:read";
   if (path==="/v1/events") return "audit:read";
   if (path==="/v1/skills" || path==="/v1/agents" || path==="/v1/tasks") {
