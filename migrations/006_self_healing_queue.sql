@@ -100,11 +100,11 @@ language plpgsql security definer set search_path=public as $$
 declare updated public.orchestration_tasks; delay_seconds integer;
 begin
  update public.orchestration_tasks set
-  status=case when attempts<max_attempts then 'queued' else 'failed' end,
+  status=case when attempts<max_attempts and coalesce(p_failure_class,'execution') not in ('permanent','unsupported_skill') then 'queued' else 'failed' end,
   error=left(coalesce(p_error,'Worker failed'),2000),
   failure_class=left(coalesce(nullif(p_failure_class,''),'execution'),64),
-  retry_at=case when attempts<max_attempts then now()+make_interval(secs=>least(3600,5*power(2,greatest(0,attempts-1))::integer)+floor(random()*greatest(1,least(10,5*power(2,greatest(0,attempts-1))::integer)))::integer) else null end,
-  dead_lettered_at=case when attempts>=max_attempts then now() else null end,
+  retry_at=case when attempts<max_attempts and coalesce(p_failure_class,'execution') not in ('permanent','unsupported_skill') then now()+make_interval(secs=>least(3600,5*power(2,greatest(0,attempts-1))::integer)+floor(random()*greatest(1,least(10,5*power(2,greatest(0,attempts-1))::integer)))::integer) else null end,
+  dead_lettered_at=case when attempts>=max_attempts or coalesce(p_failure_class,'execution') in ('permanent','unsupported_skill') then now() else null end,
   lease_owner=null,lease_token=null,lease_expires_at=null,updated_at=now()
  where tenant_id=p_tenant_id and id=p_task_id and status='running' and lease_owner=p_worker_id and lease_token=p_lease_token and lease_expires_at>now();
  if not found then return; end if;
