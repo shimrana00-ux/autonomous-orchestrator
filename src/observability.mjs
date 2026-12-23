@@ -86,6 +86,7 @@ export class Observability {
     const latencyGood=samples.filter(s=>s.durationMs<=this.latencyTargetMs).length;
     return {windowSeconds:Math.floor(this.windowMs/1000),sampledRequests:total,availabilityRatio:Number(availability.toFixed(6)),availabilityTarget:this.sloTarget,availabilityMet:availability>=this.sloTarget,latencyTargetMs:this.latencyTargetMs,latencyGoodRatio:total?Number((latencyGood/total).toFixed(6)):1,latencyMet:p95<=this.latencyTargetMs,p50Ms:this.#percentile(samples,.50),p95Ms:p95,p99Ms:p99,errorBudgetRemainingRatio:Math.max(0,Number(((availability-this.sloTarget)/(1-this.sloTarget)).toFixed(6))),totals:{...this.#totals},windowStartedAt:samples.length?new Date(samples[0].at).toISOString():null};
   }
+  aggregateMetrics(){return {...this.#aggregate,buckets:{...this.#aggregate.buckets}};}
   metrics(){
     return [...this.#routes.entries()].map(([route,stats])=>({route,...stats,averageDurationMs:stats.requests?Number((stats.totalDurationMs/stats.requests).toFixed(2)):0}));
   }
