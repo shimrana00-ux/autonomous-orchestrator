@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {AlertDispatcher,Observability,createStructuredLogger,normalizeRoute,traceContext} from "../src/observability.mjs";
+import {AlertDispatcher,Observability,OtlpMetricsExporter,createStructuredLogger,normalizeRoute,traceContext} from "../src/observability.mjs";
 
 test("trace context accepts W3C traceparent and rejects malformed context",()=>{
  const trace=traceContext({traceparent:"00-0123456789abcdef0123456789abcdef-0123456789abcdef-01","x-request-id":"req-123"});
@@ -75,4 +75,45 @@ test("alert dispatcher sends SLO alerts with cooldown and no-op when unconfigure
 
 test("alert dispatcher requires HTTPS webhook endpoints",()=>{
  assert.throws(()=>new AlertDispatcher({webhookUrl:"http://example.test/hook"}),/HTTPS/);
+});
+
+
+test("OTLP exporter emits per-instance cumulative counters, histograms, SLO gauges, and auth headers",async()=>{
+ let now=1_700_000_000_000,request;
+ const telemetry=new Observability({now:()=>now,sloTarget:.99,latencyTargetMs:100,windowMs:60000});
+ telemetry.recordRequest({method:"GET",route:"/v1/tasks/123",status:200,durationMs:40});
+ telemetry.recordRequest({method:"GET",route:"/v1/tasks/456",status:503,durationMs:75});
+ const exporter=new OtlpMetricsExporter({
+  endpoint:"https://collector.example.test/otlp/",
+  headers:"x-collector-key=collector-secret,authorization=Bearer collector-token",
+  instanceId:"api-instance-test",
+  now:()=>now,
+  fetchImpl:async(url,options)=>{request={url,options};return new Response(null,{status:200});}
+ });
+ assert.equal((await exporter.flush(telemetry)).sent,true);
+ assert.equal(request.url,"https://collector.example.test/otlp/v1/metrics");
+ assert.equal(request.options.headers["x-collector-key"],"collector-secret");
+ const payload=JSON.parse(request.options.body);
+ const resource=payload.resourceMetrics[0];
+ assert.equal(resource.resource.attributes.find(a=>a.key==="service.instance.id").value.stringValue,"api-instance-test");
+ const metrics=resource.scopeMetrics[0].metrics;
+ const requests=metrics.find(m=>m.name==="eleanor_http_requests");
+ assert.equal(requests.sum.aggregationTemporality,2);
+ assert.equal(requests.sum.dataPoints[0].asInt,"2");
+ const histogram=metrics.find(m=>m.name==="eleanor_http_request_duration_ms").histogram.dataPoints[0];
+ assert.equal(histogram.count,"2");
+ assert.deepEqual(histogram.bucketCounts,["1","1","0","0","0","0","0","0","0"]);
+ assert.equal(metrics.find(m=>m.name==="eleanor_slo_sampled_requests").gauge.dataPoints[0].asDouble,2);
+ assert.equal(exporter.status.lastError,null);
+ assert.ok(exporter.status.lastSuccessAt);
+});
+
+test("OTLP exporter is disabled by default and records collector failures without crashing",async()=>{
+ const disabled=new OtlpMetricsExporter({endpoint:"",fetchImpl:async()=>{throw new Error("must not call");}});
+ assert.equal(disabled.enabled,false);
+ assert.deepEqual(await disabled.flush(new Observability()),{sent:false,reason:"not-configured"});
+ const failed=new OtlpMetricsExporter({endpoint:"http://collector:4318",fetchImpl:async()=>new Response("unavailable",{status:503}),logger:{warn(){}}});
+ assert.deepEqual(await failed.flush(new Observability()),{sent:false,reason:"export-failed"});
+ assert.equal(failed.status.exportFailures,1);
+ assert.match(failed.status.lastError,/503/);
 });
