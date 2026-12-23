@@ -1,6 +1,4 @@
 \set ON_ERROR_STOP on
-select set_config('test.task_a', :'task_a', false);
-select set_config('test.task_b', :'task_b', false);
 do $$
 declare a public.orchestration_tasks; b public.orchestration_tasks; settled public.orchestration_tasks;
 begin
