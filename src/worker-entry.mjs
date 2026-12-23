@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { SkillRegistry, normalizeMemory, similarityDecision } from "./core.mjs";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings, SupabaseMemoryAdapter, SupabaseQueueAdapter } from "./adapters.mjs";
 import { WorkerRuntime } from "./worker.mjs";
-import { buildWorkerPool } from "./worker-pool.mjs";
+import { DynamicWorkerPool, WorkerAutoscaler } from "./worker-autoscaler.mjs";
 import { OtlpLogsExporter, OtlpMetricsExporter, OtlpTraceExporter, WorkerFleetObservability, createStructuredLogger } from "./observability.mjs";
 
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -75,26 +75,19 @@ registry.register("reasoning.synthesize", {
 const workerTelemetry = new WorkerFleetObservability();
 const telemetryExporter = new OtlpMetricsExporter({serviceName:"eleanor-ridge-worker"});
 telemetryExporter.start(workerTelemetry);
-const refreshQueueHealth = async () => {
-  try {
-    const tasks = await queue.listTasks({limit:1000,tenantId});
-    const queued = tasks.filter(task => task.status === "queued");
-    const oldest = queued.reduce((value,task) => {
-      const created = Date.parse(task.created_at || "");
-      return Number.isFinite(created) ? Math.max(value,Date.now()-created) : value;
-    },0);
-    workerTelemetry.recordQueueSnapshot({queued:queued.length,oldestQueuedAgeSeconds:oldest/1000});
-  } catch (error) {
-    logger.warn("Queue health snapshot failed",{error:String(error?.message||error).slice(0,240)});
-  }
-};
-await refreshQueueHealth();
-const queueHealthTimer = setInterval(() => { void refreshQueueHealth(); },30000);
-queueHealthTimer.unref?.();
-const poolSize = Number(process.env.WORKER_CONCURRENCY || 1);
+const initialPoolSize = Number(process.env.WORKER_CONCURRENCY || 1);
+const autoscalingEnabled = process.env.WORKER_AUTOSCALER_ENABLED !== "false";
+const minimumPoolSize = Number(process.env.WORKER_AUTOSCALER_MIN_CONCURRENCY || 1);
+const maximumPoolSize = autoscalingEnabled
+  ? Number(process.env.WORKER_AUTOSCALER_MAX_CONCURRENCY || Math.max(initialPoolSize, 8))
+  : initialPoolSize;
+if (!Number.isInteger(minimumPoolSize) || minimumPoolSize < 1 || minimumPoolSize > initialPoolSize) {
+  throw new RangeError("WORKER_AUTOSCALER_MIN_CONCURRENCY must be an integer from 1 to WORKER_CONCURRENCY.");
+}
 const baseWorkerId = `${process.env.WORKER_ID || "worker"}-${randomUUID().slice(0, 8)}`;
-const workers = buildWorkerPool({
-  size: poolSize,
+const pool = new DynamicWorkerPool({
+  size: initialPoolSize,
+  maxSize: maximumPoolSize,
   workerId: baseWorkerId,
   createWorker: workerId => new WorkerRuntime({
     queue, registry, tenantId, workerId,
@@ -107,13 +100,49 @@ const workers = buildWorkerPool({
     tracer: traceExporter
   })
 });
+const autoscaler = new WorkerAutoscaler({
+  minWorkers: minimumPoolSize,
+  maxWorkers: maximumPoolSize,
+  scaleUpQueuePerWorker: Number(process.env.WORKER_AUTOSCALER_QUEUE_PER_WORKER || 2),
+  scaleUpAgeSeconds: Number(process.env.WORKER_AUTOSCALER_MAX_QUEUE_AGE_SECONDS || 30),
+  idleObservationsToScaleDown: Number(process.env.WORKER_AUTOSCALER_IDLE_OBSERVATIONS || 3),
+  cooldownMs: Number(process.env.WORKER_AUTOSCALER_COOLDOWN_MS || 60000)
+});
+const refreshQueueHealth = async () => {
+  try {
+    const tasks = await queue.listTasks({limit:1000,tenantId});
+    const queued = tasks.filter(task => task.status === "queued");
+    const oldest = queued.reduce((value,task) => {
+      const created = Date.parse(task.created_at || "");
+      return Number.isFinite(created) ? Math.max(value,Date.now()-created) : value;
+    },0);
+    const oldestQueuedAgeSeconds = oldest / 1000;
+    workerTelemetry.recordQueueSnapshot({queued:queued.length,oldestQueuedAgeSeconds});
+    if (autoscalingEnabled) {
+      const decision = autoscaler.observe({queuedTasks:queued.length,oldestQueuedAgeSeconds,currentWorkers:pool.size});
+      if (decision.changed) {
+        const result = pool.scaleTo(decision.targetWorkers);
+        process.stdout.write(JSON.stringify({
+          level:"info",service:"eleanor-ridge-worker",event:"worker.autoscaled",
+          reason:decision.reason,queuedTasks:queued.length,oldestQueuedAgeSeconds,
+          previousWorkers:decision.currentWorkers,currentWorkers:result.current,maxWorkers:maximumPoolSize
+        })+"\\n");
+      }
+    }
+  } catch (error) {
+    process.stderr.write(JSON.stringify({level:"warn",service:"eleanor-ridge-worker",message:"Queue health snapshot failed",error:String(error?.message||error).slice(0,240)})+"\\n");
+  }
+};
+await refreshQueueHealth();
+const queueHealthTimer = setInterval(() => { void refreshQueueHealth(); },30000);
+queueHealthTimer.unref?.();
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
     clearInterval(queueHealthTimer);
-    for (const worker of workers) worker.stop();
-    logger.info("Worker shutdown requested",{signal,workerSlots:workers.length});
+    void pool.stopAll();
+    process.stdout.write(`Received ${signal}; worker slots are draining.\\n`);
   });
 }
-logger.info("Worker fleet starting",{workerSlots:workers.length,tenantId});
-try { await Promise.all(workers.map(worker => worker.start())); }
+process.stdout.write(`Starting ${pool.size} worker slot(s) for tenant ${tenantId}; autoscaling ${autoscalingEnabled ? `enabled (max ${maximumPoolSize})` : "disabled"}.\\n`);
+try { await new Promise(resolve => { process.once("SIGTERM", resolve); process.once("SIGINT", resolve); }); await pool.stopAll(); }
 finally { clearInterval(queueHealthTimer); await Promise.all([telemetryExporter.shutdown(workerTelemetry),traceExporter.shutdown(),logExporter.shutdown()]); }
