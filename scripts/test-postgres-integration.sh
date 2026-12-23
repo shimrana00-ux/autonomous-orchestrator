@@ -48,4 +48,4 @@ begin
   if settled.id <> b.id or settled.attempts <> b.attempts+1 then raise exception 'expired lease was not safely reclaimed'; end if;
 end $worker_test$;
 SQL
-echo "PostgreSQL integration passed: migrations, enqueue event, idempotency constraint, concurrent SKIP LOCKED claims, lease renewal, completion fencing, and expired-lease recovery."
+echo "PostgreSQL integration passed: migrations, enqueue event, idempotency, tenant isolation, worker heartbeat persistence, concurrent SKIP LOCKED claims, lease renewal, completion fencing, and expired-lease recovery."
