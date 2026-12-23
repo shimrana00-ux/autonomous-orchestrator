@@ -13,7 +13,8 @@ A modular, testable foundation for persistent multi-agent orchestration and sema
 - Supabase PostgreSQL + pgvector semantic-memory persistence.
 - Supabase normalized agent, task, and event tables with transactional worker leases, idempotent enqueue, and stale-lease recovery.
 - Lease-aware autonomous worker runtime with polling, periodic lease renewal, durable liveness heartbeats, task-outcome telemetry, capability registration, graceful shutdown, and failure settlement.
-- Tenant-scoped worker operations endpoint with online/busy/draining/stale classification, heartbeat age, and stale-worker detection.
+- Tenant-scoped worker operations endpoints with online/busy/draining/stale classification, heartbeat age, queue throughput, stalled-task detection, and lease-recovery signals.
+- Same-origin operations dashboard at `/ops`; tenant tokens remain in browser-tab memory and are never stored in local storage.
 - Queue observability including oldest queued task timestamp and queue age in authenticated metrics.
 - OpenAI-compatible embedding and reasoning adapters.
 - Authenticated HTTP API for health checks, memory writes/search, agent registration, task scheduling/execution, skill discovery, and event inspection.
@@ -76,6 +77,8 @@ Apply `migrations/001_pgvector.sql`, `migrations/002_orchestration_state.sql`, `
 - `GET /v1/events` — inspect the execution event log.
 - `GET /v1/metrics` — inspect tenant-scoped task-state counts, agent activity, registered skills, storage mode, and oldest queued task age.
 - `GET /v1/ops/workers` — inspect durable worker heartbeats, online/busy/draining/stale counts, heartbeat age, current task, and last task outcome; requires `workers:read`.
+- `GET /v1/ops/queue` — inspect queue lag, completed/failed throughput, stalled tasks, and expired-lease recovery signals; requires `metrics:read`.
+- `GET /ops` — browser-based operational dashboard; authenticate within the page using a tenant token with `metrics:read` and `workers:read`.
 - `GET /v1/security/audit` — inspect recent tenant-scoped security audit events; requires `audit:read`.
 
 ## Durable worker process
