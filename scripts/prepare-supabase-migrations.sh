@@ -3,8 +3,8 @@ set -euo pipefail
 OUT_DIR="${1:-supabase/migrations}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$OUT_DIR"
-versions=(20261222000100 20261222000200 20261222000300 20261222000400)
-sources=(001_pgvector.sql 002_orchestration_state.sql 003_normalized_queue.sql 004_tenant_security.sql)
+versions=(20261222000100 20261222000200 20261222000300 20261222000400 20261223000100)
+sources=(001_pgvector.sql 002_orchestration_state.sql 003_normalized_queue.sql 004_tenant_security.sql 005_worker_observability.sql)
 for existing in "$OUT_DIR"/*.sql; do
   [[ -e "$existing" ]] || continue
   allowed=0
