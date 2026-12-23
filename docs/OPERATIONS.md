@@ -194,3 +194,10 @@ Prometheus evaluates the included Collector availability, server-error-rate, and
 ### Operational boundaries
 
 Prometheus retention is durable across container restarts because its TSDB uses a named volume, but it is not a backup. Back up the Docker volumes and protect Grafana/Prometheus/Alertmanager administration endpoints. The Collector and monitoring services are not automatically provisioned on Render by this repository change: configure a reachable collector endpoint in the Render API service's `OTEL_EXPORTER_OTLP_ENDPOINT` and secret headers as needed, or run the included Compose stack on infrastructure that can reach the API. GitHub Actions validates the configurations and OTLP payload behavior; it does not create a live monitoring server or provision production credentials.
+
+
+## Worker-fleet telemetry
+
+Durable worker processes use the same optional OTLP/HTTP collector settings as the API (`OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, optional `OTEL_EXPORTER_OTLP_HEADERS`, and `OTEL_METRIC_EXPORT_INTERVAL_MS`). Each worker process exports under `service.name=eleanor-ridge-worker` with a unique `service.instance.id`; API and worker series therefore remain distinguishable while sharing the collector and Prometheus backend. Leave the endpoint unset to disable export without affecting task execution.
+
+Worker telemetry includes task claims and completed/failed/deferred/unsupported/lease-lost outcomes, current in-flight tasks, queue-wait and execution-duration histograms, heartbeat successes/failures, lease-renewal failures, and provider circuit denials. Queue-wait duration is populated when the claimed task includes a valid `created_at` timestamp. Skill names are validated and bounded to 100 distinct labels per worker process; task IDs, tenant IDs, trace IDs, and worker IDs are not metric labels. These counters and histograms are process-local cumulative metrics and reset when a worker process restarts; use the durable worker heartbeat and queue endpoints for current fleet state and an external metrics backend for historical aggregation.
