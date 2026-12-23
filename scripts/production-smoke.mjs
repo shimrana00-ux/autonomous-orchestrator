@@ -33,9 +33,9 @@ export async function verifyProduction({baseUrl,token,fetchImpl=fetch}){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const result=await verifyProduction({baseUrl:process.env.PRODUCTION_API_URL,token:process.env.PRODUCTION_TENANT_API_TOKEN});
-    process.stdout.write(`Production smoke checks passed: ${Object.keys(result).join(", ")}.\\n`);
+    process.stdout.write(`Production smoke checks passed: ${Object.keys(result).join(", ")}.\n`);
   }catch(error){
-    process.stderr.write(`Production smoke checks failed: ${error.message}\\n`);
+    process.stderr.write(`Production smoke checks failed: ${error.message}\n`);
     process.exitCode=1;
   }
 }
