@@ -15,7 +15,7 @@ The service reports its active mode at `GET /health` and `GET /v1/metrics`.
 - `supabase-pgvector`: semantic memory records persist after `migrations/001_pgvector.sql`.
 - `supabase-normalized-lease-queue`: agent, task, and event records use normalized tables after `migrations/004_tenant_security.sql`. Workers claim queued or expired tasks using `FOR UPDATE SKIP LOCKED`; a lease token/owner check prevents stale workers from completing tasks after lease expiry or reassignment. Idempotency keys make enqueue retries safe. This supports multiple workers sharing one database.
 
-The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. The GitHub Actions integration job provisions disposable PostgreSQL 16 with pgvector, applies all nine migrations, and exercises real database RPC behavior including concurrent `SKIP LOCKED` claims, lease renewal, fencing, and expired-lease recovery. This validates the migration and queue logic against PostgreSQL, but it is not a test against the user's actual Supabase project or production credentials.
+The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed task and agent APIs now use the normalized queue as their source of truth. The GitHub Actions integration job provisions disposable PostgreSQL 16 with pgvector, applies all ten migrations, and exercises real database RPC behavior including concurrent `SKIP LOCKED` claims, lease renewal, fencing, and expired-lease recovery. This validates the migration and queue logic against PostgreSQL, but it is not a test against the user's actual Supabase project or production credentials.
 
 ## Autonomous worker runtime
 
@@ -236,3 +236,23 @@ The alerting overlay mounts that file read-only at `/run/secrets/alertmanager_we
 Use the default `docker-compose.observability.yml` command when no external receiver is approved. Do not expose the webhook URL in shell history, CI output, screenshots, or logs. Rotate the endpoint secret if it is disclosed. GitHub Actions validates the routing configuration and the Alertmanager config parser; it does not send a live notification or provision a production paging destination.
 
 Queue thresholds are initial operational defaults, not universal SLOs. Tune the 100-task / five-minute queue thresholds against expected workload and worker concurrency before production paging. The queue sample is capped at 1,000 recent task records; very large backlogs can exceed that cap, so add a dedicated aggregate database counter if exact total backlog accounting becomes a production requirement.
+
+
+## Distributed tracing with OpenTelemetry and Tempo
+
+The API and durable workers emit W3C-correlated spans through the OTLP/HTTP traces signal. Configure `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` when the process runs on the same host as the Compose stack, or use `http://otel-collector:4318` from a container on the private Compose network. A traces-specific `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` overrides the generic endpoint; optional collector headers use `OTEL_EXPORTER_OTLP_HEADERS`. Trace export is disabled when no endpoint is configured and is best-effort: collector outages do not block API requests or worker execution.
+
+The API creates an HTTP server span and returns the W3C `traceparent` response header plus `x-trace-id`. When a task is enqueued, its trace ID and API span ID are persisted on the task row. Migration `010_trace_parent_span.sql` adds the validated `trace_parent_span_id` column; apply all ordered migrations before deploying the updated API and worker. The worker creates a task-processing span with the persisted API span as its parent. OpenAI-compatible embeddings and chat calls create client spans nested beneath the worker task span (or API span for synchronous API calls) and propagate their own `traceparent` header downstream.
+
+The exporter batches up to 256 spans per request, keeps a bounded in-memory queue (2,048 spans by default), retries failed batches on the next interval, and reports dropped spans in the runtime tracing status. Set `OTEL_TRACE_EXPORT_INTERVAL_MS` to tune the export interval (1–60 seconds). Shutdown attempts to flush remaining spans. Trace attributes include route templates, operation names, model names, task IDs, and worker IDs; prompts, completion content, API keys, request bodies, and tenant identifiers are deliberately excluded. Do not add secrets, personal data, or raw task input to span attributes.
+
+The OpenTelemetry Collector accepts OTLP traces on the same private receiver as metrics and forwards them to Grafana Tempo. Tempo stores traces on the persistent `tempo-data` volume with a seven-day block retention policy. Grafana provisions a Tempo data source and the Eleanor Ridge overview includes a distributed execution traces panel. Tempo's query API is exposed on localhost port 3200 for local investigation; do not expose the collector's unauthenticated OTLP receiver or Tempo query endpoint publicly without private networking, authentication, and TLS controls.
+
+Start the complete stack with:
+
+```bash
+export GF_SECURITY_ADMIN_PASSWORD='use-a-long-unique-secret'
+docker compose -f docker-compose.observability.yml up -d
+```
+
+The observability integration test starts Tempo, posts a synthetic OTLP trace through the Collector, queries the trace from Tempo, and verifies the trace and parent-span identifiers. This validates the local pipeline, not a live production deployment or a production trace retention/backup policy. Back up the `tempo-data` volume according to the deployment's recovery objectives.
