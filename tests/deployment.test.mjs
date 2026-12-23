@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { verifyProduction } from "../scripts/production-smoke.mjs";
 
-test("Supabase release bundle mirrors all nine ordered root migrations",async()=>{
+test("Supabase release bundle mirrors all ten ordered root migrations",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"er-migrations-"));
  try{
   execFileSync("bash",["scripts/prepare-supabase-migrations.sh",dir],{stdio:"pipe"});
@@ -20,9 +20,9 @@ test("Supabase release bundle mirrors all nine ordered root migrations",async()=
    "20261223000200_006_self_healing_queue.sql",
    "20261223000300_007_dead_letter_replay.sql",
    "20261223000400_008_distributed_circuit_breakers.sql",
-   "20261223000500_009_distributed_trace_context.sql"
+   "20261223000500_009_distributed_trace_context.sql",\n   "20261223000600_010_trace_parent_span.sql"
   ]);
-  const sources=["001_pgvector.sql","002_orchestration_state.sql","003_normalized_queue.sql","004_tenant_security.sql","005_worker_observability.sql","006_self_healing_queue.sql","007_dead_letter_replay.sql","008_distributed_circuit_breakers.sql","009_distributed_trace_context.sql"];
+  const sources=["001_pgvector.sql","002_orchestration_state.sql","003_normalized_queue.sql","004_tenant_security.sql","005_worker_observability.sql","006_self_healing_queue.sql","007_dead_letter_replay.sql","008_distributed_circuit_breakers.sql","009_distributed_trace_context.sql","010_trace_parent_span.sql"];
   for(let i=0;i<files.length;i++){
    assert.equal(await readFile(join(dir,files[i]),"utf8"),await readFile(join("migrations",sources[i]),"utf8"));
   }
