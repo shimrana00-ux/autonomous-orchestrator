@@ -107,3 +107,27 @@ revoke all on function public.record_orchestration_circuit_failure(text,text,int
 grant execute on function public.acquire_orchestration_circuit_permit(text,text,text,integer,integer,integer) to service_role;
 grant execute on function public.record_orchestration_circuit_success(text,text,uuid) to service_role;
 grant execute on function public.record_orchestration_circuit_failure(text,text,integer,integer,uuid) to service_role;
+
+-- Circuit-open deferrals release claims without consuming execution attempts.
+create or replace function public.defer_orchestration_task_for_circuit(
+ p_tenant_id text,p_task_id text,p_worker_id text,p_lease_token uuid,p_retry_after_seconds integer default 30
+) returns setof public.orchestration_tasks
+language plpgsql security definer set search_path=public as $$
+declare updated public.orchestration_tasks;
+begin
+ if p_retry_after_seconds<1 or p_retry_after_seconds>3600 then raise exception 'invalid circuit deferral interval'; end if;
+ update public.orchestration_tasks set status='queued',attempts=greatest(0,attempts-1),
+  retry_at=clock_timestamp()+make_interval(secs=>p_retry_after_seconds),failure_class='circuit_open',
+  error='Execution deferred by shared circuit breaker.',lease_owner=null,lease_token=null,
+  lease_expires_at=null,updated_at=clock_timestamp()
+ where tenant_id=p_tenant_id and id=p_task_id and status='running'
+  and lease_owner=p_worker_id and lease_token=p_lease_token and lease_expires_at>clock_timestamp()
+ returning * into updated;
+ if not found then return; end if;
+ insert into public.orchestration_events(task_id,tenant_id,worker_id,event_type,payload)
+ values(p_task_id,p_tenant_id,p_worker_id,'task.circuit_deferred',
+  jsonb_build_object('retry_at',updated.retry_at,'attempts_preserved',updated.attempts));
+ return next updated;
+end; $$;
+revoke all on function public.defer_orchestration_task_for_circuit(text,text,text,uuid,integer) from public,anon,authenticated;
+grant execute on function public.defer_orchestration_task_for_circuit(text,text,text,uuid,integer) to service_role;
