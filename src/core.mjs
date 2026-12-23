@@ -27,17 +27,28 @@ export function normalizeMemory(input) {
   const brand = String(input.brand ?? "").trim();
   if (!title || !brand) throw new TypeError("Memory title and brand are required.");
   const vector = input.embedding ?? null;
-  if (vector !== null && (!Array.isArray(vector) || vector.some(v => !Number.isFinite(Number(v))))) {
-    throw new TypeError("Embedding must be an array of finite numbers.");
+  if (vector !== null && (!Array.isArray(vector) || vector.length === 0 || vector.some(v => !Number.isFinite(Number(v))))) {
+    throw new TypeError("Embedding must be a non-empty array of finite numbers.");
   }
+  const status = input.status ?? "draft";
+  if (!["draft", "production_accepted", "published", "archived"].includes(status)) {
+    throw new TypeError("Memory status must be draft, production_accepted, published, or archived.");
+  }
+  const sourceUrls = input.sourceUrls ?? [];
+  if (!Array.isArray(sourceUrls) || sourceUrls.length > 50 || sourceUrls.some(value => {
+    if (typeof value !== "string") return true;
+    try { return !["http:", "https:"].includes(new URL(value).protocol); } catch { return true; }
+  })) throw new TypeError("sourceUrls must contain at most 50 valid HTTP(S) URLs.");
+  const publishedAt = input.publishedAt ?? null;
+  if (publishedAt !== null && (!Number.isFinite(Date.parse(publishedAt)))) throw new TypeError("publishedAt must be a valid date.");
   return {
     id: input.id ?? randomUUID(), brand, title,
     summary: String(input.summary ?? ""),
     pillar: input.pillar ?? null,
-    tags: Array.isArray(input.tags) ? input.tags.map(String) : [],
-    sourceUrls: Array.isArray(input.sourceUrls) ? input.sourceUrls : [],
-    status: input.status ?? "draft",
-    publishedAt: input.publishedAt ?? null,
+    tags: Array.isArray(input.tags) ? input.tags.map(String).slice(0, 100) : [],
+    sourceUrls,
+    status,
+    publishedAt,
     embedding: vector,
     metadata: input.metadata && typeof input.metadata === "object" ? input.metadata : {},
     createdAt: input.createdAt ?? new Date().toISOString()
