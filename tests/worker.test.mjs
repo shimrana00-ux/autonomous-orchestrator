@@ -15,11 +15,12 @@ test("worker registers its capabilities and completes a claimed task", async () 
     failTask: async input => { calls.push(["fail", input]); return input; },
     renewTask: async () => ({ id: "task-1" })
   };
-  const worker = new WorkerRuntime({ queue, registry: registry(async input => ({ echoed: input.value })), workerId: "worker-test" });
+  const worker = new WorkerRuntime({ queue, registry: registry(async input => ({ echoed: input.value })), workerId: "worker-test", tenantId:"tenant-worker" });
   await worker.register();
   const result = await worker.runOnce();
   assert.deepEqual(result, { claimed: true, settled: true, taskId: "task-1", outcome: "completed" });
   assert.equal(calls[0][1].id, "worker-test");
+  assert.equal(calls[0][1].tenantId,"tenant-worker");
   assert.deepEqual(calls[0][1].skills, ["test.echo"]);
   assert.deepEqual(calls[1][1].result, { echoed: 7 });
   assert.equal(calls[1][1].leaseToken, "lease-1");
