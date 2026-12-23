@@ -31,11 +31,12 @@ test("production smoke verifies persistent health, authenticated metrics, and au
   calls.push({url:String(url),options});
   if(String(url).endsWith("/health"))return Response.json({ok:true,storage:"supabase-pgvector",orchestrationStorage:"supabase-normalized-lease-queue"});
   if(String(url).endsWith("/v1/metrics"))return Response.json({storage:"supabase-pgvector",orchestrationStorage:"supabase-normalized-lease-queue",tasks:{total:2},agents:{total:1}});
+  if(String(url).endsWith("/v1/ops/workers"))return Response.json({summary:{total:1,online:1,busy:0,stale:0},workers:[]});
   if(String(url).endsWith("/v1/security/audit"))return Response.json({events:[]});
   return new Response("not found",{status:404});
  };
  const result=await verifyProduction({baseUrl:"https://api.example.com/",token:"production-smoke-token-at-least-24-chars",fetchImpl});
- assert.deepEqual(result,{health:"passed",metrics:"passed",audit:"passed"});
+ assert.deepEqual(result,{health:"passed",metrics:"passed",workers:"passed",audit:"passed"});
  assert.equal(calls.length,4);
  assert.equal(calls[0].options.headers.Authorization,undefined);
  assert.equal(calls[1].options.headers.Authorization,"Bearer production-smoke-token-at-least-24-chars");
