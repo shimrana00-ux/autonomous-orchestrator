@@ -19,7 +19,7 @@ The legacy JSONB snapshot adapter remains for compatibility, but Supabase-backed
 
 ## Autonomous worker runtime
 
-Run `npm run startWorker` as a separate long-lived process after applying `migrations/003_normalized_queue.sql`. Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; configure `OPENAI_API_KEY` only when the selected built-in skills require model access. Set a unique `WORKER_ID` per process. `WORKER_LEASE_SECONDS` accepts 15–900 seconds and defaults to 60; `WORKER_POLL_INTERVAL_MS` defaults to 1500. Workers register their available skill names, poll for matching tasks, renew leases periodically, and settle only with the lease token returned by the claim. Run multiple processes with unique IDs to increase throughput.
+Run `npm run startWorker` as a separate long-lived process after applying `migrations/004_tenant_security.sql`. Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; configure `OPENAI_API_KEY` only when the selected built-in skills require model access. Set a unique `WORKER_ID` per process. `WORKER_LEASE_SECONDS` accepts 15–900 seconds and defaults to 60; `WORKER_POLL_INTERVAL_MS` defaults to 1500. Workers register their available skill names, poll for matching tasks, renew leases periodically, and settle only with the lease token returned by the claim. Run multiple processes with unique IDs to increase throughput.
 
 SIGTERM/SIGINT stops new claims and lets the current handler finish. Handlers are not forcibly cancelled on shutdown or lease loss; use bounded I/O timeouts and idempotent side effects because a lease-expired task can be reclaimed and retried. Never treat task input as executable code.
 
@@ -37,6 +37,40 @@ Apply migrations `001_pgvector.sql`, `002_orchestration_state.sql`, `003_normali
 - `GET /v1/security/audit` requires `audit:read` and returns tenant-filtered security access/authorization events.
 
 The API uses scoped tenant credentials, constant-time token digest comparison, per-tenant/IP request budgets, secure response headers, and a tenant-filtered audit log. Supabase mode persists audit events in `security_audit_events`; ephemeral mode retains a bounded in-process audit buffer. The built-in rate limiter is process-local, so horizontally scaled deployments must also enforce shared limits at an API gateway or distributed limiter. These endpoints are not a substitute for external uptime monitoring, log retention, alerting, or durable metrics. Avoid exposing the authenticated routes directly to browsers or untrusted networks.
+
+
+## GitHub production release pipeline
+
+The repository includes a manually triggered workflow at **Actions → Eleanor Ridge Production Release**. It only runs from `main` and uses the GitHub Environment named `production`. Configure environment protection rules (ideally required reviewers) before enabling production releases.
+
+Add these as **environment secrets** under **Settings → Environments → production**:
+
+| Secret | Purpose |
+|---|---|
+| `SUPABASE_DB_URL` | PostgreSQL connection URI for the intended Supabase project; use an SSL-enabled connection string and a supported direct/session-pooler endpoint. |
+| `PRODUCTION_API_URL` | HTTPS base URL of the running API. |
+| `PRODUCTION_TENANT_API_TOKEN` | At least 24 characters; its tenant credential must have both `metrics:read` and `audit:read` scopes. |
+
+The workflow uses the automatically provided `GITHUB_TOKEN` with package-write permission for GHCR; do not create or commit a personal access token for this purpose.
+
+Release sequence:
+
+1. Confirm a successful **Super Intelligence CI** run exists for the exact commit being released.
+2. Validate that all production secrets exist without printing their values.
+3. Generate four timestamped Supabase CLI migrations directly from the reviewed SQL in `migrations/`.
+4. Inspect remote migration history, apply pending migrations with Supabase CLI, and inspect the history again.
+5. Build a non-root Node.js 22 container and publish immutable commit-SHA and `latest` tags to `ghcr.io/<owner>/<repository>`, including build provenance and an SBOM.
+6. Run read-only HTTPS smoke checks against `/health`, authenticated `/v1/metrics`, and authenticated `/v1/security/audit`. The checks fail unless the API reports persistent Supabase pgvector and normalized queue storage.
+
+### First production migration
+
+Before the first release, reconcile the remote Supabase migration history with the database. If migrations were previously applied manually, inspect the actual schema and use the Supabase migration-repair procedure to mark only verified migrations as applied; do not blindly re-run non-idempotent migration 004. Review the migration list and take a database backup before the first production push.
+
+### Runtime handoff
+
+The published container is an immutable deployable artifact, not a hosting service. Configure the selected hosting provider to pull the GHCR image tagged with the commit SHA and run `node src/server.mjs`. Supply runtime-only environment variables such as `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `TENANT_API_KEYS`; keep service-role credentials server-side. Configure `OPENAI_API_KEY` only if model-backed skills are enabled. Run workers separately from the same image with `node src/worker-entry.mjs` and a unique `WORKER_ID` per process.
+
+The release workflow migrates Supabase, publishes the image, and smoke-tests the currently configured API URL. It does **not** switch a hosting provider to the new image because no hosting provider or deployment credentials are configured in this repository. A successful smoke test therefore verifies the existing production endpoint, not that a new container has been started. Configure the host's image-update mechanism and verify its running image digest before declaring the application deployed.
 
 ## Release checklist
 
