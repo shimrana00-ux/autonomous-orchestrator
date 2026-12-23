@@ -183,4 +183,14 @@ const server = createServer(async (req, res) => {
     return send(res, error instanceof HttpError ? error.status : 400, { error: message });
   }
 });
-server.listen(port, () => process.stdout.write(`Super Intelligence listening on :${port}\n`));
+server.listen(port, () => process.stdout.write(`Super Intelligence listening on :${port}\\n`));
+function shutdown(signal) {
+  process.stdout.write(`Received ${signal}; shutting down gracefully.\\n`);
+  server.close(error => {
+    if (error) { process.stderr.write(`Shutdown error: ${error.message}\\n`); process.exitCode = 1; }
+  });
+  const forceExit = setTimeout(() => process.exit(1), 10_000);
+  forceExit.unref();
+}
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));
