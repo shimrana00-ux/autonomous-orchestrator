@@ -353,7 +353,9 @@ const server = createServer(async (req, res) => {
         activeRun: Boolean(activeRun),
         agents: { total: agents.length, active: activeAgents },
         tasks: { total: tasks.length, byStatus: taskCounts, oldestQueuedAt:oldestQueued ? new Date(oldestQueued).toISOString() : null, oldestQueuedAgeSeconds:oldestQueued ? Math.max(0,Math.floor((Date.now()-oldestQueued)/1000)) : 0 },
-        skills: { total: registry.list().length, names: registry.list().map(skill => skill.name) }
+        skills: { total: registry.list().length, names: registry.list().map(skill => skill.name) },
+        http: { totals: observability.snapshot().totals, routes: observability.metrics() },
+        slo: observability.snapshot()
       });
     }
     return send(res, 404, { error: "Route not found." });
