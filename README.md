@@ -16,7 +16,7 @@ A modular, testable foundation for persistent multi-agent orchestration and sema
 - OpenAI-compatible embedding and reasoning adapters.
 - Authenticated HTTP API for health checks, memory writes/search, agent registration, task scheduling/execution, skill discovery, and event inspection.
 - Request-body limits and structured input validation on API write/dispatch routes.
-- Automated Node.js tests and GitHub Actions CI.
+- Automated Node.js unit tests plus PostgreSQL/pgvector migration, RPC, lease, recovery, and concurrent-claim integration tests in GitHub Actions.
 
 ## Quick start
 
@@ -26,6 +26,12 @@ Requires Node.js 20+.
 npm install
 npm run check
 npm test
+```
+
+Run the live PostgreSQL integration suite locally with PostgreSQL 16 + pgvector and `DATABASE_URL` configured:
+
+```bash
+bash scripts/test-postgres-integration.sh
 ```
 
 For local in-memory health checks:
@@ -71,7 +77,7 @@ Authenticated endpoints require `Authorization: Bearer <SUPER_INTELLIGENCE_API_K
 
 ## Operations
 
-See [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment prerequisites, storage-mode limits, monitoring guidance, and the release checklist.
+GitHub Actions provisions a disposable PostgreSQL 16 + pgvector service, applies all three migrations, and verifies concurrent `SKIP LOCKED` claims, enqueue events, idempotency constraints, lease renewal, fencing, and expired-lease recovery. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment prerequisites, storage-mode limits, monitoring guidance, and the release checklist.
 
 ## Important boundaries
 
