@@ -75,3 +75,13 @@ test("queue adapter upserts worker heartbeats and lists only the selected tenant
  assert.match(calls[1].url,/tenant_id=eq\.tenant-a/);
  assert.match(calls[1].url,/limit=25/);
 });
+
+test("queue failure settlement sends the classified failure type to durable retry RPC", async () => {
+ const calls=[];
+ const adapter=new SupabaseQueueAdapter({url:"https://example.supabase.co",serviceKey:"service-secret",fetchImpl:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify([{status:"queued"}]),{status:200});}});
+ await adapter.failTask({taskId:"task-retry",workerId:"worker-a",leaseToken:"lease-a",error:"upstream unavailable",failureClass:"circuit_open",tenantId:"tenant-a"});
+ assert.match(calls[0].url,/rpc\/fail_orchestration_task_for_tenant/);
+ const body=JSON.parse(calls[0].options.body);
+ assert.equal(body.p_failure_class,"circuit_open");
+ assert.equal(body.p_tenant_id,"tenant-a");
+});
