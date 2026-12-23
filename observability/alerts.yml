@@ -30,3 +30,65 @@ groups:
         annotations:
           summary: Eleanor Ridge rolling availability is below 99.9 percent
           description: Aggregated rolling availability across reporting API instances is below the configured target.
+
+  - name: eleanor-ridge-worker-fleet
+    rules:
+      - alert: EleanorRidgeWorkerTaskFailures
+        expr: sum(increase(eleanor_worker_tasks_total{outcome="failed"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: eleanor-ridge-worker
+        annotations:
+          summary: Eleanor Ridge worker tasks are failing
+          description: One or more worker tasks failed during the last five minutes.
+
+      - alert: EleanorRidgeWorkerHeartbeatStale
+        expr: time() - max(eleanor_worker_last_heartbeat_timestamp_seconds) > 60
+        for: 1m
+        labels:
+          severity: critical
+          service: eleanor-ridge-worker
+        annotations:
+          summary: Eleanor Ridge worker heartbeat is stale
+          description: No successful worker heartbeat has been observed for more than 60 seconds.
+
+      - alert: EleanorRidgeWorkerHeartbeatFailures
+        expr: sum(increase(eleanor_worker_heartbeat_total{result="failure"}[5m])) > 2
+        for: 2m
+        labels:
+          severity: warning
+          service: eleanor-ridge-worker
+        annotations:
+          summary: Eleanor Ridge worker heartbeat failures detected
+          description: Worker heartbeat persistence has failed repeatedly during the last five minutes.
+
+      - alert: EleanorRidgeWorkerQueueBacklog
+        expr: max(eleanor_worker_queue_depth) >= 100
+        for: 5m
+        labels:
+          severity: warning
+          service: eleanor-ridge-worker
+        annotations:
+          summary: Eleanor Ridge task queue backlog is elevated
+          description: At least 100 queued tasks are present in the latest bounded queue sample.
+
+      - alert: EleanorRidgeWorkerQueueWaitCritical
+        expr: max(eleanor_worker_oldest_queued_age_seconds) > 300
+        for: 3m
+        labels:
+          severity: critical
+          service: eleanor-ridge-worker
+        annotations:
+          summary: Eleanor Ridge queued tasks are waiting too long
+          description: The oldest task in the latest bounded queue sample has waited more than five minutes.
+
+      - alert: EleanorRidgeWorkerLeaseRenewalFailures
+        expr: sum(increase(eleanor_worker_lease_renewal_failures_total[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          service: eleanor-ridge-worker
+        annotations:
+          summary: Eleanor Ridge worker lease renewal failures detected
+          description: A worker failed to renew one or more task leases during the last five minutes.
