@@ -101,7 +101,7 @@ tbody tr:hover{background-color:rgba(63,185,80,0.08)}
 <label for="tSkill">Required skill</label><select id="tSkill"></select>
 <label for="tDep">Depends on (optional)</label><select id="tDep"><option value="">Nothing — run any time</option></select>
 <div class="row"><button id="add">Queue task</button>
-<button id="run" class="ghost">▶ Run simulation</button>
+<button id="run">▶ Run simulation</button>
 <button id="reset" class="ghost">Reset</button></div>
 </section>
 
@@ -229,18 +229,23 @@ document.getElementById("add").onclick=function(){
   var dep=document.getElementById("tDep").value;
   addTask(name,document.getElementById("tSkill").value,dep?+dep:null);
 };
-document.getElementById("run").onclick=function(){
-  if(timer){stop();log("Simulation paused.");render();return;}
+function startSim(){
+  if(timer)return;
   if(!tasks.some(function(t){return t.status!=="done";})){log("Nothing left to run — queue a task first.");return;}
-  timer=setInterval(step,650);
-  this.textContent="❚❚ Pause";
+  document.getElementById("run").textContent="❚❚ Pause";
   document.getElementById("coordState").textContent="dispatching";
   log("Coordinator started.");
+  step(); /* dispatch immediately, do not wait for first interval */
+  if(tasks.some(function(t){return t.status!=="done";}))timer=setInterval(step,650);
+}
+document.getElementById("run").onclick=function(){
+  if(timer){stop();log("Simulation paused.");render();return;}
+  startSim();
 };
 document.getElementById("reset").onclick=function(){
   stop();workers.forEach(function(w){w.task=null;w.progress=0;});
   document.getElementById("log").innerHTML="";seed();
-  log("Reset to the starter queue.");render();
+  log("Reset to the starter queue.");render();startSim();
 };
-seed();log("Starter queue loaded. Press Run simulation.");render();
+seed();log("Starter queue loaded.");render();startSim();
 </script></body></html>
