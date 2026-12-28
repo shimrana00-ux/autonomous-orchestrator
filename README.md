@@ -1,5 +1,7 @@
 # Eleanor Ridge Super Intelligence
 
+**Live:** https://shimrana00-ux.github.io/autonomous-orchestrator/
+
 A modular, testable foundation for persistent multi-agent orchestration and semantic memory.
 
 ## Current capabilities
