@@ -1,5 +1,7 @@
 # Eleanor Ridge Super Intelligence
 
+[![Live](https://img.shields.io/badge/Live-shimrana00--ux.github.io-2ea44f)](https://shimrana00-ux.github.io/autonomous-orchestrator/) [![Eleanor Ridge](https://img.shields.io/badge/Eleanor_Ridge-200_tools-0b3d2e)](https://shimrana00-ux.github.io/fin/) [![Built by Shimran Alam](https://img.shields.io/badge/Built_by-Shimran_Alam-blue)](https://github.com/shimrana00-ux)
+
 **Live:** https://shimrana00-ux.github.io/autonomous-orchestrator/
 
 A modular, testable foundation for persistent multi-agent orchestration and semantic memory.
